@@ -1,0 +1,9 @@
+.build/
+.swiftpm/
+.codex/
+dist/
+.DS_Store
+*.xcuserstate
+# Local review materials, separate from app sources
+/Votely-*-v1.*
+/Votely-*-v2.*

@@ -1,0 +1,139 @@
+import AppKit
+import VotelyCore
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let shortcuts = Shortcuts()
+    private var windows: WindowManager!
+    private var workspace: Workspace!
+    private var tick: Timer?
+    private var testFolder: URL?
+    private var duplicate = false
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        let args = CommandLine.arguments
+        if args.count == 3 && args[1] == "--smoke" {
+            testFolder = URL(fileURLWithPath: args[2], isDirectory: true)
+        }
+        #endif
+        if testFolder == nil, let identifier = Bundle.main.bundleIdentifier,
+           let previous = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+              .first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated }) {
+            duplicate = true
+            if let url = previous.bundleURL { NSWorkspace.shared.open(url) }
+            return
+        }
+        let directory = testFolder ?? URL.applicationSupportDirectory.appending(path: "Votely", directoryHint: .isDirectory)
+        let file = BoardFile(url: directory.appendingPathComponent("board.json"))
+        workspace = Workspace(file: file, testing: testFolder != nil)
+        windows = WindowManager(workspace)
+        workspace.setupAlerts()
+        configureMainMenu()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !duplicate else { NSApp.terminate(nil); return }
+        windows.installStatus(target: self, action: #selector(statusPressed))
+        windows.refresh()
+        #if DEBUG
+        if let testFolder {
+            Task {
+                await Smoke.run(workspace, windows: windows, folder: testFolder)
+                NSApp.terminate(nil)
+            }
+            return
+        }
+        #endif
+        shortcuts.action = { [weak self] key, down in self?.workspace.shortcut(key, pressed: down) }
+        let conflicts = shortcuts.register()
+        if !conflicts.isEmpty { workspace.shortcutNotice = conflicts.joined(separator: "、") + " 不可用，请从菜单栏操作。" }
+        if workspace.readError { workspace.showList() }
+        else if workspace.board.notes.isEmpty || workspace.board.drafts["new"] != nil { workspace.compose() }
+
+        tick = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.workspace.tick() }
+        }
+        if let tick { tick.tolerance = 0.4; RunLoop.main.add(tick, forMode: .common) }
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake),
+            name: NSWorkspace.didWakeNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(willSleep),
+            name: NSWorkspace.willSleepNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(didWake),
+            name: NSNotification.Name.NSSystemTimeZoneDidChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(displaysChanged),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    }
+
+    @objc private func statusPressed() {
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            workspace.compose()
+        } else if windows.hub.isVisible && workspace.page == .list && workspace.voice.phase == .ready {
+            workspace.hide()
+        } else {
+            workspace.showList()
+        }
+    }
+
+    @objc private func didWake() { workspace.tick(reconcile: true) }
+    @objc private func willSleep() {
+        if workspace.voice.phase != .ready { workspace.cancelVoice() }
+        _ = workspace.flush()
+    }
+    @objc private func displaysChanged() {
+        windows.refresh()
+        if windows.hub.isVisible { windows.hub.measure() }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        workspace?.compose()
+        return true
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if testFolder == nil && !duplicate { workspace?.tick(reconcile: true) }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let workspace else { return .terminateNow }
+        if workspace.voice.phase != .ready { workspace.cancelVoice() }
+        if workspace.flush() { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "草稿尚未保存"
+        alert.informativeText = "请检查本地存储。现在退出将丢失最后一次未写入的修改。"
+        alert.addButton(withTitle: "返回编辑")
+        alert.addButton(withTitle: "仍然退出")
+        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        tick?.invalidate()
+        shortcuts.unregister()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func newNote() { workspace.compose() }
+    @objc private func closePanel() { workspace.hide() }
+
+    private func configureMainMenu() {
+        let menu = NSMenu()
+        let app = NSMenu(title: "Votely")
+        app.addItem(withTitle: "退出 Votely", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: app.title, action: nil, keyEquivalent: "").submenu = app
+        let file = NSMenu(title: "文件")
+        file.addItem(withTitle: "新建便签", action: #selector(newNote), keyEquivalent: "n").target = self
+        file.addItem(withTitle: "关闭", action: #selector(closePanel), keyEquivalent: "w").target = self
+        menu.addItem(withTitle: file.title, action: nil, keyEquivalent: "").submenu = file
+        let edit = NSMenu(title: "编辑")
+        edit.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        menu.addItem(withTitle: edit.title, action: nil, keyEquivalent: "").submenu = edit
+        NSApp.mainMenu = menu
+    }
+}

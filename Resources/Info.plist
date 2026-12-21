@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Votely</string>
+    <key>CFBundleDisplayName</key><string>Votely</string>
+    <key>CFBundleExecutable</key><string>Votely</string>
+    <key>CFBundleIdentifier</key><string>io.github.HectorGao.Votely</string>
+    <key>CFBundleIconFile</key><string>Votely</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.2.0</string>
+    <key>CFBundleVersion</key><string>2</string>
+    <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
+    <key>CFBundleLocalizations</key><array><string>zh-Hans</string></array>
+    <key>LSMinimumSystemVersion</key><string>26.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+    <key>LSUIElement</key><true/>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>你开始口述后，Votely 才使用麦克风，在这台 Mac 上把语音转成便签。不会保存录音。</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>将你说的普通话在这台 Mac 上转成便签文字。</string>
+</dict>
+</plist>
