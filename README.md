@@ -45,11 +45,13 @@ Say “明天下午五点前交稿” to set a silent deadline for 5 PM tomorrow
   </picture>
 </p>
 
+Click the clock on a [desktop note](docs/screenshots/paper-clock.png) or in the [menu bar editor](docs/screenshots/time.png). Select the year, month, day, hour or minute. Scroll up over the highlighted number to increase it or down to decrease it. Double-click the date to open the calendar. Press **⌘↩** to save.
+
 ## On the desktop
 
 - **Browse a stack.** Scroll to [flip through notes](docs/screenshots/stack-turn.gif) or click an exposed title. Click a circle to finish a task. Restore it anytime from Completed.
 - **Spread and collect.** Shake a stack to spread it out. Shake again to restore its order. To make a new stack, hold for half a second, drag over other notes and [pause on each one](docs/screenshots/collect.gif).
-- **Edit in place.** Double-click text to edit it or click the [clock](docs/screenshots/paper-clock.png) to change a time. Drag a lower-right corner to resize all notes. Double-click the corner to reset.
+- **Edit in place.** Double-click the text to edit it. Drag a lower-right corner to resize all notes. Double-click the corner to reset.
 - **Clear the desktop.** **⌥-click** the waveform in the menu bar to hide or restore your notes. Keep them above other windows or [focus on one](docs/screenshots/focus.png).
 
 <p align="center"><img src="docs/screenshots/shake.gif" width="730" alt="Shake to spread the notes and return them to their original order"></p>
@@ -73,6 +75,7 @@ cd Votely
 ./script/build_and_run.sh --smoke
 ./script/build_and_run.sh --check-guide
 ./script/build_and_run.sh --check-minute
+./script/build_and_run.sh --check-wheel
 ./script/build_and_run.sh --check-controls
 ./script/build_and_run.sh --check-stack
 ./script/build_and_run.sh --check-paper

@@ -757,6 +757,10 @@ import UserNotifications
             let requestsBefore = await center.pendingNotificationRequests().count
             try check(app.file.url.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL, "temporary data location")
             switch ProcessInfo.processInfo.environment["VOTELY_CHECK_MODE"] {
+            case "--check-wheel":
+                let suite = WheelChecks(app: app, windows: windows)
+                defer { log += suite.report }
+                try await suite.run(create: create, snap: snap, click: click, key: key)
             case "--check-guide":
                 let suite = GuideChecks(app: app, windows: windows, folder: folder)
                 defer { log += suite.report }

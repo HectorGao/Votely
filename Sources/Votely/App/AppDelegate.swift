@@ -44,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
             let mode = ProcessInfo.processInfo.environment["VOTELY_CHECK_MODE"]
-            if mode == "--check-minute" || mode == "--check-guide" { startClock() }
+            if mode == "--check-minute" || mode == "--check-guide" || mode == "--check-wheel" { startClock() }
             Task {
                 await Smoke.run(workspace, windows: windows, folder: testFolder)
                 NSApp.terminate(nil)

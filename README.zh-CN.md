@@ -43,11 +43,13 @@
   </picture>
 </p>
 
+在[桌面便签](docs/screenshots/paper-clock.png)或[菜单栏编辑器](docs/screenshots/time.png)里点时钟，再点年、月、日、时或分。把指针停在高亮数字上，上滚增加，下滚减少。双击日期打开日历，按 **⌘↩** 保存。
+
 ## 桌面操作
 
 - **翻页与完成**　用滚轮或双指[翻动一叠便签](docs/screenshots/stack-turn.gif)，也能点露出的标题。点圆圈完成，在「已完成」里恢复。
 - **摇散与叠放**　按住便签快速左右摇动，再摇一次按原序叠回。想自己排序，长按约半秒，拖到其他便签上稍停，[逐张收拢](docs/screenshots/collect.gif)。
-- **原地编辑**　双击正文改字，点[时钟](docs/screenshots/paper-clock.png)改时间。拖右下角调整所有便签的大小，双击恢复。
+- **原地编辑**　双击正文改字。拖右下角调整所有便签的大小，双击恢复。
 - **让出桌面**　按住 **⌥** 点菜单栏的声纹图标，收起或还原全部便签。也能切换全局置顶，或只看[专注中的一张](docs/screenshots/focus.png)。
 
 <p align="center"><img src="docs/screenshots/shake.gif" width="730" alt="按住一叠便签摇散，再按原顺序叠回"></p>
@@ -71,6 +73,7 @@ cd Votely
 ./script/build_and_run.sh --smoke
 ./script/build_and_run.sh --check-guide
 ./script/build_and_run.sh --check-minute
+./script/build_and_run.sh --check-wheel
 ./script/build_and_run.sh --check-controls
 ./script/build_and_run.sh --check-stack
 ./script/build_and_run.sh --check-paper

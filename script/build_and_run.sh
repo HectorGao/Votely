@@ -3,12 +3,12 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 MODE="${1:-run}"
 case "$MODE" in
-    run|--build-checks|--verify|--debug|--logs|--telemetry|--build|--smoke|--check-stack|--check-paper|--check-controls|--check-minute|--check-guide) ;;
-    *) echo "usage: $0 [--build|--build-checks|--verify|--smoke|--check-stack|--check-paper|--check-controls|--check-minute|--check-guide|--debug|--logs|--telemetry]" >&2; exit 2 ;;
+    run|--build-checks|--verify|--debug|--logs|--telemetry|--build|--smoke|--check-stack|--check-paper|--check-wheel|--check-controls|--check-minute|--check-guide) ;;
+    *) echo "usage: $0 [--build|--build-checks|--verify|--smoke|--check-stack|--check-paper|--check-wheel|--check-controls|--check-minute|--check-guide|--debug|--logs|--telemetry]" >&2; exit 2 ;;
 esac
 CONFIG="${CONFIGURATION:-debug}"
 APP="$PWD/dist/Votely.app"
-if [[ $MODE == --build-checks || $MODE == --smoke || $MODE == --check-stack || $MODE == --check-paper || $MODE == --check-controls || $MODE == --check-minute || $MODE == --check-guide ]]; then
+if [[ $MODE == --build-checks || $MODE == --smoke || $MODE == --check-* ]]; then
     CONFIG=debug
     APP="$PWD/.build/Checks/Votely.app"
 fi
@@ -35,7 +35,7 @@ SPARKLE=".build/artifacts/sparkle/Sparkle"
 /bin/cp "$SPARKLE/LICENSE" "$CONTENTS/Resources/Sparkle-LICENSE"
 /usr/bin/install -m 755 "$BUILD/Votely" "$BIN"
 /bin/cp Resources/Info.plist "$CONTENTS/Info.plist"
-if [[ $MODE == --build-checks || $MODE == --smoke || $MODE == --check-stack || $MODE == --check-paper || $MODE == --check-controls || $MODE == --check-minute || $MODE == --check-guide ]]; then
+if [[ $APP == "$PWD/.build/Checks/Votely.app" ]]; then
     /usr/bin/plutil -replace CFBundleIdentifier -string io.github.HectorGao.Votely.Checks "$CONTENTS/Info.plist"
 fi
 SYMBOL="Sources/Votely/Support/VotelySymbol.swift"
@@ -52,7 +52,7 @@ echo "$APP"
 case "$MODE" in
     --build|--build-checks) exit 0 ;;
     --debug) exec /usr/bin/lldb -- "$BIN" ;;
-    --smoke|--check-stack|--check-paper|--check-controls|--check-minute|--check-guide)
+    --smoke|--check-*)
         QA="$(mktemp -d "${TMPDIR:-/tmp}/VotelyCheck.XXXXXX")"
         echo "Checks: $QA"
         if [[ $MODE == --smoke ]] && /usr/bin/say -v '?' | grep '^Tingting ' >/dev/null; then

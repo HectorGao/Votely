@@ -200,13 +200,14 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var shortcuts: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 11) {
             hotkey("按住口述，松开保存", "⌃ ⌥ V")
             hotkey("键入新便签", "⌃ ⌥ N")
             hotkey("保存修改", "⌘ ↩")
             hotkey("取消原位编辑", "Esc")
             Rule()
             hotkey("直接修改纸面", "双击正文")
+            hotkey("微调日期和时间", "点选数字后上下滚动")
             hotkey("上下翻页", "滚轮或双指滑动")
             hotkey("摇散或按原序叠回", "按住顶部点阵快速来回摇动")
             hotkey("连续叠放", "长按后拖动，在每张上稍停")

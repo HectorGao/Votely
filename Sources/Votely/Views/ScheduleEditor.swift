@@ -32,7 +32,8 @@ struct ScheduleEditor: View {
         VStack(alignment: .leading, spacing: 12) {
             timeRow("提醒我", symbol: "bell", isOn: Binding(get: { plan.reminder != nil }, set: {
                 editor.setReminder($0 ? future : nil)
-            }), date: Binding(get: { plan.reminder ?? future }, set: { editor.setReminder($0) }))
+            }), date: Binding(get: { plan.reminder ?? future }, set: { editor.setReminder($0) }),
+                weekdaysOnly: plan.repetition == .weekdays)
             if plan.reminder != nil {
                 HStack(spacing: onPaper ? 8 : 18) {
                     Label("重复", systemImage: "repeat").foregroundStyle(Ink.muted)
@@ -85,17 +86,14 @@ struct ScheduleEditor: View {
     }
 
     private func timeRow(_ text: String, symbol: String, isOn: Binding<Bool>,
-                         date: Binding<Date>, allDay: Bool = false) -> some View {
+                         date: Binding<Date>, allDay: Bool = false, weekdaysOnly: Bool = false) -> some View {
         HStack(spacing: 8) {
             Toggle(isOn: isOn) {
                 Label(text, systemImage: symbol).labelStyle(.titleAndIcon)
             }.toggleStyle(.checkbox).fixedSize()
             Spacer(minLength: 4)
             if isOn.wrappedValue {
-                DatePicker(text, selection: date, displayedComponents: allDay ? [.date] : [.date, .hourAndMinute])
-                    .labelsHidden().datePickerStyle(.field).fixedSize()
-                    .controlSize(onPaper ? .small : .regular)
-                    .environment(\.locale, Locale(identifier: "zh_CN@hours=h23"))
+                ScheduleField(title: text, date: date, allDay: allDay, small: onPaper, weekdaysOnly: weekdaysOnly)
             } else {
                 Button("设置时间") { isOn.wrappedValue = true }.buttonStyle(.plain)
                     .foregroundStyle(Ink.muted).font(.system(size: 12))
