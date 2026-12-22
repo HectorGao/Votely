@@ -109,7 +109,10 @@ def fixture(mode):
                 assert not log and prior.startswith("PASS") and info["CFBundleVersion"] == "1"
                 return
             assert "/appcast.xml" in log
-            if mode == "valid":
+            if mode == "offer":
+                assert prior.startswith("PASS") and info["CFBundleVersion"] == "1"
+                assert "/Votely.zip" not in log
+            elif mode == "valid":
                 assert prior.startswith("PASS") and info["CFBundleVersion"] == "2"
                 run("codesign", "--verify", "--strict", "--deep", installed)
             else:
@@ -122,7 +125,7 @@ def fixture(mode):
 
 if __name__ == "__main__":
     subprocess.run([ROOT / "script/build_and_run.sh", "--build-checks"], cwd=ROOT, check=True)
-    for name in sys.argv[1:] or ["valid", "bad-feed", "bad-zip", "disabled"]:
-        if name not in ("valid", "bad-feed", "bad-zip", "disabled"):
-            raise SystemExit("Expected valid, bad-feed, bad-zip or disabled")
+    for name in sys.argv[1:] or ["valid", "bad-feed", "bad-zip", "disabled", "offer"]:
+        if name not in ("valid", "bad-feed", "bad-zip", "disabled", "offer"):
+            raise SystemExit("Expected valid, bad-feed, bad-zip, disabled or offer")
         fixture(name)

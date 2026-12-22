@@ -93,6 +93,18 @@ private struct Library: View {
                 Tool(symbol: "xmark", title: "收起面板") { workspace.hide() }
             }
             if !archive { DesktopControls(workspace: workspace) }
+            if !archive, let version = workspace.availableVersion {
+                Button { workspace.updateService?.checkNow() } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "arrow.down.circle")
+                        Text("Votely \(version) 可用").fontWeight(.medium)
+                        Spacer()
+                        Text("查看更新")
+                        Image(systemName: "chevron.right")
+                    }.foregroundStyle(Ink.orange).font(.system(size: 12))
+                        .frame(height: 23).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
             if let notice = workspace.storageNotice ?? workspace.notificationNotice ?? workspace.shortcutNotice {
                 Button {
                     if workspace.storageNotice != nil { workspace.showFile() }

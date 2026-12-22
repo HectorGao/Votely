@@ -31,6 +31,46 @@ import AppKit
         app.editor.type(draft)
         let service = UpdateService(workspace: app)
         app.updateService = service
+        if mode == "offer" {
+            // Checking without automatic installation must not steal focus
+            // from a draft. Opening the offer must lift it above all cards.
+            service.setDownloads(false)
+            service.start()
+            let end = Date().addingTimeInterval(15)
+            while app.availableVersion == nil && Date() < end {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard app.availableVersion == "0.0.2", let windows = app.windows, windows.hub.isVisible,
+                  !windows.showingUpdater, app.editor.draft.text == draft, service.canCheck else {
+                report("FAIL scheduled update interrupted the editor or was not offered in menu")
+                return
+            }
+            app.save(app.editor)
+            windows.showSettings(.updates)
+            guard let paper = windows.cards.values.first, paper.level == .floating,
+                  let settings = windows.settingsWindow, settings.level == .floating else {
+                report("FAIL floating windows not ready")
+                return
+            }
+            service.checkNow()
+            try? await Task.sleep(for: .milliseconds(900))
+            guard let alert = NSApp.windows.first(where: { $0 !== settings && $0 !== paper &&
+                      $0.isVisible && $0.frame.width >= 360 && $0.level == .normal }),
+                  windows.showingUpdater, settings.level < alert.level, paper.level < alert.level,
+                  app.alwaysOnTop else {
+                report("FAIL update offer obscured by another window")
+                return
+            }
+            alert.performClose(nil)
+            try? await Task.sleep(for: .milliseconds(750))
+            guard !windows.showingUpdater, settings.level == .floating, paper.level == .floating,
+                  app.availableVersion == nil else {
+                report("FAIL previous window levels not restored after dismissing update")
+                return
+            }
+            report("PASS non-disruptive menu offer, visible update window and restored pinning")
+            return
+        }
         if mode == "disabled" {
             service.setDownloads(false)
             service.setChecks(false)

@@ -8,6 +8,7 @@ final class WindowManager {
     let hub = Panel("Votely", editable: true)
     let reminderPanel = Panel("Votely 到点提醒")
     var settingsWindow: NSWindow?
+    private(set) var showingUpdater = false
     private var presentedReminder: Note?
     private var reminderCount = 0
     private var flights: [NSWindow] = []
@@ -54,7 +55,6 @@ final class WindowManager {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.target = target
         item.button?.action = action
-        item.button?.toolTip = "Votely · 点击查看便签，按住 ⌥ 点按隐藏或显示桌面"
         item.button?.setAccessibilityLabel("Votely 便签")
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         status = item
@@ -64,6 +64,7 @@ final class WindowManager {
     func updateStatus() {
         let symbol: String
         if workspace.voice.phase == .listening { symbol = "mic.fill" }
+        else if workspace.availableVersion != nil { symbol = "arrow.down.circle.fill" }
         else if workspace.desktopHidden { symbol = "square.stack.3d.up.fill" }
         else if workspace.focusID != nil { symbol = "moon.fill" }
         else if workspace.board.active.contains(where: { $0.section(at: workspace.now) == .attention }) {
@@ -73,6 +74,8 @@ final class WindowManager {
             ?? NSImage(systemSymbolName: "waveform", accessibilityDescription: "Votely")
         icon?.isTemplate = true
         status?.button?.image = icon
+        status?.button?.toolTip = workspace.availableVersion.map { "Votely \($0) 可用，点按查看更新" }
+            ?? "Votely · 点击查看便签，按住 ⌥ 点按隐藏或显示桌面"
     }
 
     var statusInstalled: Bool { status?.button?.image != nil }
@@ -153,8 +156,20 @@ final class WindowManager {
         updateStatus()
     }
 
+    /// Sparkle's install offer is an ordinary window. While the user is
+    /// interacting with it, keep Votely's own floating windows out of its way.
+    /// Never change their saved pin preferences or demote an actual reminder.
+    func setShowingUpdater(_ visible: Bool) {
+        guard showingUpdater != visible else { return }
+        showingUpdater = visible
+        if visible { closeHub(); dismissToast() }
+        settingsWindow?.level = visible ? Self.desktop : .floating
+        updateLevels()
+    }
+
     private func level(for item: Note) -> NSWindow.Level {
-        workspace.alwaysOnTop || item.isFloating || workspace.inlineEditor?.draft.target == item.id ||
+        if showingUpdater { return Self.desktop }
+        return workspace.alwaysOnTop || item.isFloating || workspace.inlineEditor?.draft.target == item.id ||
             item.id == previewID ? .floating : Self.desktop
     }
 

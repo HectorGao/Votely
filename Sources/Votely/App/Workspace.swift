@@ -38,6 +38,9 @@ final class Workspace {
     @ObservationIgnored private var previewTask: Task<Void, Never>?
     var systemNotificationStatus = "正在读取系统权限…"
     var updateService: UpdateService?
+    var availableVersion: String? {
+        didSet { windows?.updateStatus() }
+    }
     var desktop: [Note] {
         if desktopHidden { return [] }
         if let focusID, let note = board.note(focusID), note.active { return [note] }

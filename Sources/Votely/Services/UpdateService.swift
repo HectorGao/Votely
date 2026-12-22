@@ -5,7 +5,7 @@ import Combine
 /// Sparkle verifies both the feed and the archive. Only restart when there
 /// is no editor, dictation, drag or upcoming reminder to interrupt.
 @MainActor
-final class UpdateService: NSObject, ObservableObject, SPUUpdaterDelegate {
+final class UpdateService: NSObject, ObservableObject, SPUUpdaterDelegate, @MainActor SPUStandardUserDriverDelegate {
     @Published private(set) var canCheck = false
     @Published private(set) var checks = false
     @Published private(set) var downloads = false
@@ -22,7 +22,7 @@ final class UpdateService: NSObject, ObservableObject, SPUUpdaterDelegate {
         self.workspace = workspace
         super.init()
         controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self,
-                                                  userDriverDelegate: nil)
+                                                  userDriverDelegate: self)
         let engine = controller.updater
         engine.publisher(for: \.canCheckForUpdates).receive(on: RunLoop.main).assign(to: &$canCheck)
         engine.publisher(for: \.automaticallyChecksForUpdates).receive(on: RunLoop.main).assign(to: &$checks)
@@ -39,18 +39,51 @@ final class UpdateService: NSObject, ObservableObject, SPUUpdaterDelegate {
         }
     }
     func checkNow() {
-        guard canCheck else { return }
-        status = "正在检查 GitHub…"
+        guard canCheck, let workspace else { return }
+        guard workspace.voice.phase == .ready, workspace.finishInline(), workspace.flush() else {
+            status = "请先完成编辑或口述。"
+            return
+        }
+        if workspace.availableVersion == nil { status = "正在检查 GitHub…" }
+        workspace.windows?.setShowingUpdater(true)
         controller.checkForUpdates(nil)
     }
     func setChecks(_ value: Bool) { controller.updater.automaticallyChecksForUpdates = value }
     func setDownloads(_ value: Bool) { controller.updater.automaticallyDownloadsUpdates = value }
+
+    var supportsGentleScheduledUpdateReminders: Bool { true }
+
+    func standardUserDriverShouldHandleShowingScheduledUpdate(_ update: SUAppcastItem,
+                                                              andInImmediateFocus immediateFocus: Bool) -> Bool {
+        // Keep recording and writing uninterrupted. The menu bar provides
+        // the entry point to Sparkle's pending offer when approval is needed.
+        false
+    }
+
+    func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate item: SUAppcastItem,
+                                                  state: SPUUserUpdateState) {
+        if !handleShowingUpdate {
+            workspace?.availableVersion = item.displayVersionString
+        } else if state.userInitiated {
+            workspace?.windows?.setShowingUpdater(true)
+        }
+    }
+
+    func standardUserDriverDidReceiveUserAttention(forUpdate update: SUAppcastItem) {
+        workspace?.availableVersion = nil
+    }
+
+    func standardUserDriverWillFinishUpdateSession() {
+        workspace?.availableVersion = nil
+        workspace?.windows?.setShowingUpdater(false)
+    }
 
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
         status = "发现新版本 \(item.displayVersionString)"
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor check: SPUUpdateCheck, error: Error?) {
+        standardUserDriverWillFinishUpdateSession()
         if let error {
             let failure = error as NSError
             #if DEBUG

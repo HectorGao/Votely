@@ -31,7 +31,7 @@ extension WindowManager {
         window.isReleasedWhenClosed = false
         window.isMovableByWindowBackground = true
         window.backgroundColor = .windowBackgroundColor
-        window.level = .floating
+        window.level = showingUpdater ? Self.desktop : .floating
         let host = NSHostingView(rootView: SettingsView(workspace: workspace, section: section))
         host.sizingOptions = []
         host.safeAreaRegions = []
@@ -92,7 +92,7 @@ struct SettingsView: View {
                 case .shortcuts: shortcuts
                 case .updates:
                     if let service = workspace.updateService {
-                        UpdatePreferences(service: service, version: version)
+                        UpdatePreferences(service: service, workspace: workspace, version: version)
                     } else {
                         Text("更新服务未启动").foregroundStyle(Ink.muted)
                     }
@@ -231,6 +231,7 @@ private struct SettingSwitch: View {
 
 private struct UpdatePreferences: View {
     @ObservedObject var service: UpdateService
+    let workspace: Workspace
     let version: String
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -240,7 +241,7 @@ private struct UpdatePreferences: View {
                     hint("GitHub 正式版 · Apple 芯片")
                 }
                 Spacer()
-                Button("检查更新…") { service.checkNow() }.buttonStyle(KeyStyle(kind: .primary))
+                Button(workspace.availableVersion == nil ? "检查更新…" : "查看更新…") { service.checkNow() }.buttonStyle(KeyStyle(kind: .primary))
                     .disabled(!service.canCheck)
             }
             Rule()
