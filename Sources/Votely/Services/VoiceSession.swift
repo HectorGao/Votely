@@ -157,6 +157,10 @@ final class VoiceSession {
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var timeout: Task<Void, Never>?
     @ObservationIgnored private var ticket = UUID()
+    #if DEBUG
+    enum TestSource { case unavailable(VoiceIssue), audio(URL) }
+    @ObservationIgnored var testSource: TestSource?
+    #endif
 
     static func module() async throws -> (SpeechTranscriber, Locale) {
         guard SpeechTranscriber.isAvailable,
@@ -188,6 +192,24 @@ final class VoiceSession {
                 let local = await SpeechTranscriber.installedLocales.contains(locale)
                 guard status == .installed || local else { throw VoiceIssue.model }
                 try Task.checkCancellation()
+                #if DEBUG
+                if let testSource {
+                    // The isolated app uses the real recognizer and finish path
+                    // but never requests hardware access, even on fixture errors.
+                    switch testSource {
+                    case .unavailable(let issue): throw issue
+                    case .audio(let url):
+                        let session = Transcription(module: module)
+                        pipeline = session
+                        try await Self.stream(url, into: session) { [weak self] value in
+                            if self?.ticket == current { self?.transcript = value }
+                        }
+                        guard !Task.isCancelled, ticket == current else { session.cancel(); return }
+                        set(.listening)
+                        return
+                    }
+                }
+                #endif
                 let permission = AVCaptureDevice.authorizationStatus(for: .audio)
                 let allowed = permission == .notDetermined
                     ? await AVCaptureDevice.requestAccess(for: .audio) : permission == .authorized
@@ -328,16 +350,21 @@ final class VoiceSession {
     static func replay(_ url: URL) async throws -> String {
         let (module, locale) = try await module()
         guard await SpeechTranscriber.installedLocales.contains(locale) else { throw VoiceIssue.model }
-        let input = try AVAudioFile(forReading: url)
         let pipeline = Transcription(module: module)
-        let feed = try await pipeline.start(format: input.processingFormat, partial: { _ in }, meter: { _ in }, failure: {})
+        try await stream(url, into: pipeline) { _ in }
+        return try await pipeline.finish()
+    }
+
+    private static func stream(_ url: URL, into pipeline: Transcription,
+                               partial: @escaping @MainActor (String) -> Void) async throws {
+        let input = try AVAudioFile(forReading: url)
+        let feed = try await pipeline.start(format: input.processingFormat, partial: partial, meter: { _ in }, failure: {})
         while input.framePosition < input.length {
             let buffer = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: 2048)!
             try input.read(into: buffer)
             guard buffer.frameLength > 0 else { break }
             feed.push(buffer)
         }
-        return try await pipeline.finish()
     }
     #endif
 }

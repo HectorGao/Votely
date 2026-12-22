@@ -81,12 +81,18 @@ enum Stamp {
 }
 
 struct Mark: View {
+    var size: CGFloat = 21
     var body: some View {
-        HStack(alignment: .center, spacing: 1.8) {
-            ForEach(Array([6, 12, 19, 13, 6, 11, 5].enumerated()), id: \.offset) { i, h in
-                Capsule().fill(i == 2 ? Ink.led : Ink.text).frame(width: 2.2, height: CGFloat(h))
+        Canvas { context, size in
+            let ink = Ink.text.resolve(in: context.environment).cgColor
+            let signal = Ink.led.resolve(in: context.environment).cgColor
+            context.withCGContext { cg in
+                VotelySymbol.draw(in: cg, rect: CGRect(origin: .zero, size: size), ink: ink, signal: signal,
+                                  small: size.width < 24)
             }
-        }.accessibilityHidden(true)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 

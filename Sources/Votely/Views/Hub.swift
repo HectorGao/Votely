@@ -29,6 +29,8 @@ struct HubMenu: View {
             if workspace.focusID != nil {
                 Button("退出专注") { workspace.setFocus(nil) }
             }
+            Button("新手引导…") { workspace.windows?.showGuide() }
+                .disabled(workspace.readError || workspace.voice.phase != .ready)
             if workspace.board.active.contains(where: { $0.example != nil }) {
                 Button("收起全部示例") { workspace.hideExamples() }
             } else {

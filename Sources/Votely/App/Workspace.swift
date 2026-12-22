@@ -91,6 +91,9 @@ final class Workspace {
             readError = true
             storageNotice = "便签文件无法读取，已保护原文件。请在 Finder 中检查。"
         }
+        #if DEBUG
+        if testing { voice.testSource = .unavailable(.microphone) }
+        #endif
         voice.onResult = { [weak self] text, auto in self?.received(text, auto: auto) }
         voice.onTransition = { [weak self] in self?.windows?.voiceChanged() }
     }
@@ -259,6 +262,7 @@ final class Workspace {
     }
 
     func showList(_ destination: Page = .list) {
+        windows?.dismissGuideForAction()
         guard voice.phase == .ready else { windows?.showHub(); return }
         guard finishInline() else { return }
         _ = flush()
@@ -321,6 +325,7 @@ final class Workspace {
     }
 
     func editInPlace(_ id: UUID, timing: Bool = false) {
+        windows?.dismissGuideForAction()
         guard voice.phase == .ready, !readError, draggingID == nil, paperSize.resizingID == nil,
               inlineEditor?.draft.target != id, finishInline(),
               let note = board.note(id), note.active else { return }
@@ -393,7 +398,7 @@ final class Workspace {
     var canRestartForUpdate: Bool {
         voice.phase == .ready && inlineEditor == nil && draggingID == nil && paperSize.resizingID == nil &&
             !dirty && !readError &&
-            !waitingForPreview &&
+            !waitingForPreview && windows?.guideWindow == nil &&
             windows?.hub.isVisible != true && windows?.reminderPanel.isVisible != true &&
             windows?.settingsWindow?.isVisible != true && !board.active.contains {
                 guard let date = $0.schedule.reminder else { return false }
@@ -402,6 +407,7 @@ final class Workspace {
     }
 
     func compose(_ target: UUID? = nil, timing: Bool = false, activate: Bool = true) {
+        windows?.dismissGuideForAction()
         guard !readError else { showList(); return }
         guard voice.phase == .ready else { windows?.showHub(); return }
         guard finishInline() else { return }
@@ -638,6 +644,10 @@ final class Workspace {
     }
 
     func shortcut(_ key: Shortcuts.Key, pressed: Bool) {
+        if let guide = windows?.guideWindow, key == .voice {
+            guide.session.shortcut(pressed)
+            return
+        }
         switch (key, pressed) {
         case (.type, true): compose()
         case (.voice, true):
@@ -659,24 +669,57 @@ final class Workspace {
         voice.begin(held: held)
     }
 
+    /// The guide and hands-free capture both enter through the same board
+    /// transaction, including persistence, alarm scheduling and panel refresh.
+    func storeCapture(_ capture: VoiceCapture) -> [Note] {
+        guard !readError, capture.issue == nil, let windows else { return [] }
+        var next = board
+        let point = windows.freePoint(stacked: capture.count > 1)
+        let saved = next.insert(capture, at: point, now: Date())
+        guard !saved.isEmpty, commit(next, ask: saved.contains { $0.schedule.reminder != nil }) else { return [] }
+        return saved
+    }
+
+    @discardableResult
+    func undoCapture(_ notes: [Note]) -> Int? {
+        var next = board
+        let count = next.undoCapture(notes)
+        return count == 0 || commit(next) ? count : nil
+    }
+
     private func received(_ text: String, auto: Bool) {
+        if let guide = windows?.guideWindow {
+            guide.session.receive(text, final: auto)
+            return
+        }
         let spokenPrefix = editor.draft.text
-        if !TaskSplitter.suggest(text, now: Date()).isEmpty {
+        let fresh = auto && editor.draft.target == nil && spokenPrefix.isEmpty &&
+            editor.draft.customSchedule == nil && editor.draft.splitRows == nil &&
+            !editor.draft.marked && board.drafts["new"] == nil
+        let capture = VoiceCapture(text)
+        if capture.count > 1 {
+            if fresh, capture.issue == nil {
+                let notes = storeCapture(capture)
+                if let first = notes.first {
+                    windows?.closeHub()
+                    let message = desktopHidden ? "已拆为 \(notes.count) 张，桌面已收起" : "已拆成 \(notes.count) 张便签"
+                    windows?.toast(message, action: "撤销", view: { [weak self] in self?.reveal(first.id) }) {
+                        [weak self] in self?.undoCapture(notes)
+                    }
+                    return
+                }
+            }
             let separator = spokenPrefix.isEmpty || spokenPrefix.hasSuffix("\n") ? "" : "\n"
             editor.type(spokenPrefix + separator + text)
             editor.beginSplit()
+            editor.issue = capture.issue
             windows?.showHub()
             return
         }
-        // If a draft already exists, let the person review before pinning.
-        let saveOnRelease = auto && editor.draft.target == nil &&
-            spokenPrefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-            editor.draft.customSchedule?.anchor == nil
         let warning = editor.draft.appendSpeech(text, now: Date())
-        editor.issue = warning
+        editor.issue = warning ?? (fresh ? capture.issue : nil)
         editor.focus = UUID()
-        if saveOnRelease && warning == nil {
-            // Ambiguous times are saved as text. The paper offers explicit choices.
+        if fresh && editor.issue == nil {
             save(editor)
         } else {
             windows?.showHub()
@@ -684,6 +727,10 @@ final class Workspace {
     }
 
     func cancelVoice() {
+        if let guide = windows?.guideWindow {
+            guide.session.cancelRecording()
+            return
+        }
         let partial = voice.transcript
         voice.cancel()
         forceHold = false

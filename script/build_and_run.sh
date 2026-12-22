@@ -3,12 +3,12 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 MODE="${1:-run}"
 case "$MODE" in
-    run|--build-checks|--verify|--debug|--logs|--telemetry|--build|--smoke|--check-stack|--check-paper|--check-controls|--check-minute) ;;
-    *) echo "usage: $0 [--build|--build-checks|--verify|--smoke|--check-stack|--check-paper|--check-controls|--check-minute|--debug|--logs|--telemetry]" >&2; exit 2 ;;
+    run|--build-checks|--verify|--debug|--logs|--telemetry|--build|--smoke|--check-stack|--check-paper|--check-controls|--check-minute|--check-guide) ;;
+    *) echo "usage: $0 [--build|--build-checks|--verify|--smoke|--check-stack|--check-paper|--check-controls|--check-minute|--check-guide|--debug|--logs|--telemetry]" >&2; exit 2 ;;
 esac
 CONFIG="${CONFIGURATION:-debug}"
 APP="$PWD/dist/Votely.app"
-if [[ $MODE == --build-checks || $MODE == --smoke || $MODE == --check-stack || $MODE == --check-paper || $MODE == --check-controls || $MODE == --check-minute ]]; then
+if [[ $MODE == --build-checks || $MODE == --smoke || $MODE == --check-stack || $MODE == --check-paper || $MODE == --check-controls || $MODE == --check-minute || $MODE == --check-guide ]]; then
     CONFIG=debug
     APP="$PWD/.build/Checks/Votely.app"
 fi
@@ -35,11 +35,13 @@ SPARKLE=".build/artifacts/sparkle/Sparkle"
 /bin/cp "$SPARKLE/LICENSE" "$CONTENTS/Resources/Sparkle-LICENSE"
 /usr/bin/install -m 755 "$BUILD/Votely" "$BIN"
 /bin/cp Resources/Info.plist "$CONTENTS/Info.plist"
-if [[ $MODE == --build-checks || $MODE == --smoke || $MODE == --check-stack || $MODE == --check-paper || $MODE == --check-controls || $MODE == --check-minute ]]; then
+if [[ $MODE == --build-checks || $MODE == --smoke || $MODE == --check-stack || $MODE == --check-paper || $MODE == --check-controls || $MODE == --check-minute || $MODE == --check-guide ]]; then
     /usr/bin/plutil -replace CFBundleIdentifier -string io.github.HectorGao.Votely.Checks "$CONTENTS/Info.plist"
 fi
-if [[ ! -e .build/Votely.icns || script/make_icon.swift -nt .build/Votely.icns ]]; then
-    /usr/bin/swift script/make_icon.swift .build/Votely.iconset
+SYMBOL="Sources/Votely/Support/VotelySymbol.swift"
+if [[ ! -e .build/Votely.icns || script/make_icon.swift -nt .build/Votely.icns || "$SYMBOL" -nt .build/Votely.icns ]]; then
+    /usr/bin/swiftc "$SYMBOL" script/make_icon.swift -o .build/make_icon
+    .build/make_icon .build/Votely.iconset
     /usr/bin/iconutil -c icns -o .build/Votely.icns .build/Votely.iconset
 fi
 /bin/cp .build/Votely.icns "$CONTENTS/Resources/Votely.icns"
@@ -50,7 +52,7 @@ echo "$APP"
 case "$MODE" in
     --build|--build-checks) exit 0 ;;
     --debug) exec /usr/bin/lldb -- "$BIN" ;;
-    --smoke|--check-stack|--check-paper|--check-controls|--check-minute)
+    --smoke|--check-stack|--check-paper|--check-controls|--check-minute|--check-guide)
         QA="$(mktemp -d "${TMPDIR:-/tmp}/VotelyCheck.XXXXXX")"
         echo "Checks: $QA"
         if [[ $MODE == --smoke ]] && /usr/bin/say -v '?' | grep '^Tingting ' >/dev/null; then
@@ -63,8 +65,11 @@ case "$MODE" in
             /usr/bin/say -v Tingting -o "$QA/split.aiff" '买牛奶，然后取快递，最后写周报。'
             /usr/bin/say -v Tingting -o "$QA/example.aiff" '去买牛奶，然后取快递。'
         fi
-        if [[ $MODE == --check-minute ]] && /usr/bin/say -v '?' | grep '^Tingting ' >/dev/null; then
+        if [[ $MODE == --check-minute || $MODE == --check-guide ]] && /usr/bin/say -v '?' | grep '^Tingting ' >/dev/null; then
             /usr/bin/say -v Tingting -o "$QA/minute.aiff" '一分钟后提醒我喝水。'
+            if [[ $MODE == --check-guide ]]; then
+                /usr/bin/say -v Tingting -o "$QA/list.aiff" '十分钟后提醒我取快递，然后买牛奶，最后写周报。'
+            fi
         fi
         /usr/bin/open -n -W "$APP" --env "VOTELY_CHECK_MODE=$MODE" --args --smoke "$QA"
         cat "$QA/result.txt"

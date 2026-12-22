@@ -144,6 +144,42 @@ public struct Board: Codable, Equatable, Sendable {
         return [id] + children.map(\.id)
     }
 
+    /// A guide capture owns no editor, even when a new-note draft is open.
+    public mutating func insert(_ capture: VoiceCapture, at point: CGPoint, now: Date,
+                                calendar: Calendar = .current) -> [Note] {
+        guard capture.issue == nil else { return [] }
+        var candidate = self
+        let draft = capture.draft
+        let ids: [UUID]
+        if draft.splitRows != nil {
+            ids = candidate.saveSplit(draft, position: point, now: now, calendar: calendar)
+        } else if let id = candidate.save(draft, position: point, now: now, calendar: calendar) {
+            ids = [id]
+        } else { return [] }
+        let created = ids.compactMap(candidate.note)
+        guard created.count == capture.count,
+              created.allSatisfy({ $0.pendingReason == nil && ($0.schedule.firstEvent ?? .distantFuture) > now }) else {
+            return []
+        }
+        candidate.drafts["new"] = drafts["new"]
+        self = candidate
+        return created
+    }
+
+    /// Undo only untouched, active cards from this specific capture. Acknowledging
+    /// the alert is safe, but keep edits, new drafts, snoozes and completed tasks.
+    @discardableResult
+    public mutating func undoCapture(_ created: [Note]) -> Int {
+        let undoable = Set(created.compactMap { original -> UUID? in
+            guard original.active, let current = note(original.id), drafts[original.id.uuidString] == nil else { return nil }
+            var expected = original
+            expected.acknowledgedReminder = current.acknowledgedReminder
+            return expected == current ? original.id : nil
+        })
+        notes.removeAll { undoable.contains($0.id) }
+        return undoable.count
+    }
+
     public mutating func complete(_ id: UUID, at now: Date, calendar: Calendar = .current) {
         guard let index = notes.firstIndex(where: { $0.id == id && $0.active }) else { return }
         let current = notes[index]

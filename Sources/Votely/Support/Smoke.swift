@@ -28,7 +28,7 @@ import UserNotifications
             content.layoutSubtreeIfNeeded()
             panel.displayIfNeeded()
             let size = content.bounds
-            try check(size.width >= 300 && size.width < 660 && size.height > 100 && size.height < 750,
+            try check(size.width >= 300 && size.width < (panel is GuideWindow ? 820 : 660) && size.height > 100 && size.height < 750,
                       "\(name): \(size.width) × \(size.height) pt")
             guard let image = content.bitmapImageRepForCachingDisplay(in: size) else {
                 throw Failure(description: "No bitmap: " + name)
@@ -68,7 +68,7 @@ import UserNotifications
             else { throw Failure(description: "cannot create test key") }
             panel.sendEvent(event)
         }
-        func wheel(_ panel: Panel, _ amount: Int32, withCommand: Bool = false) throws {
+        func wheel(_ panel: NSWindow, _ amount: Int32, withCommand: Bool = false) throws {
             guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
                                    wheel1: amount, wheel2: 0, wheel3: 0) else {
                 throw Failure(description: "cannot create wheel input")
@@ -625,9 +625,9 @@ import UserNotifications
                     log += "Synthetic speech: \(split)\n"
                     let countBefore = app.board.active.count
                     app.compose()
-                    app.voice.onResult?(split, true)
+                    app.voice.onResult?(split, false)
                     try check(app.editor.draft.splitRows?.count == 3 && app.board.active.count == countBefore &&
-                              windows.hub.isVisible, "spoken list waits for confirmation before creating cards")
+                              windows.hub.isVisible, "partial or click-to-edit speech waits for confirmation")
                     try await snap(windows.hub, "spoken-split")
                     app.editor.cancelSplit()
                     try check(app.editor.draft.text == split && app.editor.draft.splitRows == nil, "cancel split restores exact transcript")
@@ -636,8 +636,17 @@ import UserNotifications
                     log += "Synthetic speech: \(example)\n"
                     app.compose()
                     app.voice.onResult?(example, true)
-                    try check(example.contains("买牛奶") && app.editor.draft.splitRows?.count == 2 &&
-                              app.board.active.count == countBefore, "the exact onboarding phrase gives two editable tasks")
+                    let splitNotes = Array(app.board.active.prefix(2))
+                    try check(example.contains("买牛奶") && app.editor.draft.splitRows == nil &&
+                              app.board.active.count == countBefore + 2 && splitNotes[0].group == splitNotes[1].group &&
+                              splitNotes[0].text.contains("买牛奶") && splitNotes[1].text.contains("取快递") &&
+                              !windows.hub.isVisible, "release creates two ordered cards without a second confirmation")
+                    try check(app.undoCapture(splitNotes) == 2 && app.board.active.count == countBefore, "undo only the new stack")
+                    app.compose()
+                    app.editor.type("还有一件事")
+                    app.voice.onResult?(example, true)
+                    try check(app.editor.draft.splitRows != nil && app.board.active.count == countBefore &&
+                              windows.hub.isVisible, "dictating into a draft keeps a preview")
                     app.discard()
                 } catch VoiceIssue.model { log += "SKIP  zh-CN model unavailable\n" }
             } else { log += "SKIP  Tingting voice unavailable\n" }
@@ -748,6 +757,10 @@ import UserNotifications
             let requestsBefore = await center.pendingNotificationRequests().count
             try check(app.file.url.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL, "temporary data location")
             switch ProcessInfo.processInfo.environment["VOTELY_CHECK_MODE"] {
+            case "--check-guide":
+                let suite = GuideChecks(app: app, windows: windows, folder: folder)
+                defer { log += suite.report }
+                try await suite.run(snap: snap, click: click, wheel: wheel)
             case "--check-controls":
                 try await checkControls()
             case "--check-minute":

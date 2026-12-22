@@ -1,9 +1,9 @@
 import Foundation
 
-/// Suggest a split only. No content is committed until the user confirms it.
+/// Suggestions remain editable. Only clear, complete tasks qualify for hands-free capture.
 public enum TaskSplitter {
     private static let verb = "(?:把|去|给|发|交|提交|写|做|买|带|取|拿|订|预订|预约|整理|检查|查|核对|确认|处理|联系|回复|回|更新|准备|打印|寄|交付|开会|看|读|完成|付|还|打|备份|安排|问|修改|复核|发送|洗|换|修|吃|喝|接|送|浇|收|跑|练|记得|提醒我)"
-    private static let action = try! NSRegularExpression(pattern: "^(?:先|记得|我要|需要)?\(verb)")
+    fileprivate static let action = try! NSRegularExpression(pattern: "^(?:先|记得|我要|需要)?\(verb)")
     private static let boundary = try! NSRegularExpression(
         pattern: "(?:[，,、。；;\\n]\\s*)?(?:然后再?|接着|接下来|最后再?|另外再?|还有|还要|再(?=\(verb)))|[，,、。；;\\n]+")
     private static let number = try! NSRegularExpression(
@@ -62,5 +62,41 @@ extension Draft {
             }
             return part
         }
+    }
+}
+
+
+/// Parse all clauses against one clock. A single uncertain row keeps the
+/// entire utterance available to edit, without leaving partial alarms behind.
+public struct VoiceCapture: Sendable {
+    public let draft: Draft
+    public let issue: String?
+    public var count: Int { draft.splitRows?.count ?? 1 }
+
+    public init(_ text: String, now: Date = Date(), calendar: Calendar = .current) {
+        var draft = Draft(now: now)
+        draft.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rows = TaskSplitter.suggest(draft.text, now: now, calendar: calendar)
+        if !rows.isEmpty { draft.splitRows = rows }
+        self.draft = draft
+        let parts = rows.isEmpty ? [draft] : draft.splitParts()
+        for (index, part) in parts.enumerated() {
+            let parsed = part.resolved(calendar: calendar)
+            let prefix = rows.isEmpty ? "" : "第 \(index + 1) 件事，"
+            if let reason = parsed.caution {
+                issue = prefix + (parsed.choices.isEmpty ? reason : "请说清上午或下午。")
+                return
+            }
+            if parsed.timeOnly || !parsed.text.contains(where: { $0.isLetter || $0.isNumber }) {
+                issue = prefix + "请补充要做的事。"
+                return
+            }
+            if !rows.isEmpty, parsed.schedule.anchor == nil,
+               TaskSplitter.action.firstMatch(in: parsed.text, range: NSRange(parsed.text.startIndex..., in: parsed.text)) == nil {
+                issue = prefix + "请用动作开头，例如「取快递」。"
+                return
+            }
+        }
+        issue = nil
     }
 }

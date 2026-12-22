@@ -36,14 +36,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !duplicate else { NSApp.terminate(nil); return }
         windows.installStatus(target: self, action: #selector(statusPressed))
-        windows.refresh()
         #if DEBUG
         if let testFolder {
+            windows.refresh()
             if let directory = UpdateSmoke.directory {
                 Task { await UpdateSmoke.run(workspace, directory: directory) }
                 return
             }
-            if ProcessInfo.processInfo.environment["VOTELY_CHECK_MODE"] == "--check-minute" { startClock() }
+            let mode = ProcessInfo.processInfo.environment["VOTELY_CHECK_MODE"]
+            if mode == "--check-minute" || mode == "--check-guide" { startClock() }
             Task {
                 await Smoke.run(workspace, windows: windows, folder: testFolder)
                 NSApp.terminate(nil)
@@ -51,15 +52,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         #endif
-        workspace.installExamplesIfNeeded()
+        windows.openAfterLaunch()
         let updates = UpdateService(workspace: workspace)
         workspace.updateService = updates
         updates.start()
         shortcuts.action = { [weak self] key, down in self?.workspace.shortcut(key, pressed: down) }
         let conflicts = shortcuts.register()
         if !conflicts.isEmpty { workspace.shortcutNotice = conflicts.joined(separator: "、") + " 不可用，请从菜单栏操作。" }
-        if workspace.readError { workspace.showList() }
-        else if workspace.board.notes.isEmpty || workspace.board.drafts["new"] != nil { workspace.compose() }
 
         startClock()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake),
@@ -86,6 +85,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func statusPressed() {
         if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
             workspace.setDesktopHidden(!workspace.desktopHidden)
+        } else if let guide = windows.guideWindow, guide.session.busy {
+            guide.makeKeyAndOrderFront(nil)
         } else if NSApp.currentEvent?.type == .rightMouseUp {
             workspace.compose()
         } else if windows.hub.isVisible && workspace.page == .list && workspace.voice.phase == .ready {
@@ -106,7 +107,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        workspace?.compose()
+        if let guide = windows?.guideWindow { guide.makeKeyAndOrderFront(nil) }
+        else { workspace?.compose() }
         return true
     }
 
@@ -136,7 +138,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func newNote() { workspace.compose() }
     @objc private func preferences() { windows.showSettings() }
     @objc private func closePanel() {
-        if windows.settingsWindow?.isKeyWindow == true { windows.settingsWindow?.performClose(nil) }
+        if let guide = windows.guideWindow { guide.performClose(nil) }
+        else if windows.settingsWindow?.isKeyWindow == true { windows.settingsWindow?.performClose(nil) }
         else if workspace.inlineEditor != nil { workspace.finishInline() }
         else { workspace.hide() }
     }

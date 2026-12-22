@@ -23,6 +23,8 @@ final class WindowManager {
     let hub = Panel("Votely", editable: true)
     let reminderPanel = Panel("Votely 到点提醒")
     var settingsWindow: NSWindow?
+    var guideWindow: GuideWindow?
+    private var lastSymbol: VotelySymbol.State?
     private(set) var showingUpdater = false
     private var presentedReminder: Note?
     private var reminderCount = 0
@@ -81,23 +83,28 @@ final class WindowManager {
     }
 
     func updateStatus() {
-        let symbol: String
-        if workspace.voice.phase == .listening { symbol = "mic.fill" }
-        else if workspace.availableVersion != nil { symbol = "arrow.down.circle.fill" }
-        else if workspace.desktopHidden { symbol = "square.stack.3d.up.fill" }
-        else if workspace.focusID != nil { symbol = "moon.fill" }
+        guard let button = status?.button else { return }
+        let state: VotelySymbol.State
+        if workspace.voice.phase == .listening { state = .recording }
+        else if workspace.availableVersion != nil { state = .update }
+        else if workspace.desktopHidden { state = .hidden }
+        else if workspace.focusID != nil { state = .focus }
         else if workspace.board.active.contains(where: { $0.section(at: workspace.now) == .attention }) {
-            symbol = "waveform.badge.exclamationmark"
-        } else { symbol = "waveform" }
-        let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: "Votely")
-            ?? NSImage(systemSymbolName: "waveform", accessibilityDescription: "Votely")
-        icon?.isTemplate = true
-        status?.button?.image = icon
-        status?.button?.toolTip = workspace.availableVersion.map { "Votely \($0) 可用，点按查看更新" }
+            state = .attention
+        } else { state = .ready }
+        if state != lastSymbol {
+            button.image = VotelySymbol.menuImage(state)
+            button.setAccessibilityLabel(state.description)
+            lastSymbol = state
+        }
+        button.toolTip = workspace.availableVersion.map { "Votely \($0) 可用，点按查看更新" }
             ?? "Votely · 点击查看便签，按住 ⌥ 点按隐藏或显示桌面"
     }
 
-    var statusInstalled: Bool { status?.button?.image != nil }
+    var statusInstalled: Bool { status?.button?.image?.isTemplate == true }
+    #if DEBUG
+    var statusIcon: NSImage? { status?.button?.image }
+    #endif
 
     func styleChanged() {
         switch workspace.appearance {
@@ -112,7 +119,7 @@ final class WindowManager {
         let animate = reduceMotion ? nil : move
         let previousTops = animate == nil ? [:] : cards.mapValues(\.top)
         if animate != nil || turn != nil || workspace.desktopHidden || workspace.focusID != nil { motion.stop() }
-        let items = workspace.desktop
+        let items = workspace.desktop.filter { guideWindow?.initial != true || $0.example == nil }
         let ids = Set(items.map(\.id))
         if let id = workspace.draggingID, !ids.contains(id) { cancelDrag(id) }
         var retiring = cards.filter { !ids.contains($0.key) }
@@ -201,6 +208,7 @@ final class WindowManager {
         showingUpdater = visible
         if visible { closeHub(); dismissToast() }
         settingsWindow?.level = visible ? Self.desktop : .floating
+        guideWindow?.level = visible ? Self.desktop : GuideWindow.presentationLevel
         updateLevels()
     }
 
@@ -324,7 +332,7 @@ final class WindowManager {
 
     func voiceChanged() {
         updateStatus()
-        if workspace.voice.phase == .ready && workspace.voice.message != nil {
+        if guideWindow == nil && workspace.voice.phase == .ready && workspace.voice.message != nil {
             showHub()
         }
     }
@@ -339,7 +347,7 @@ final class WindowManager {
         }
         // Reserve the space of cards temporarily hidden by focus. Replaying
         // the tutorial can reuse its own space, never that of a mixed stack.
-        let occupied = workspace.board.visible.compactMap { item -> CGRect? in
+        var occupied = workspace.board.visible.compactMap { item -> CGRect? in
             if replacingExamples && workspace.board.members(of: item).allSatisfy({
                 $0.example != nil && workspace.board.drafts[$0.id.uuidString] == nil
             }) { return nil }
@@ -349,6 +357,7 @@ final class WindowManager {
             return Placement.frame(top: item.position, size: PaperScale.size(preview.fittingSize, at: workspace.paperSize.scale),
                                    screens: NSScreen.screens.map(\.visibleFrame), preferAnchor: true)
         }
+        if let guideWindow, !replacingExamples { occupied.append(guideWindow.frame) }
         return Placement.freePoint(size: PaperScale.size(size, at: workspace.paperSize.scale),
                                    screen: screen.visibleFrame, occupied: occupied)
     }

@@ -21,6 +21,7 @@ enum SettingsSection: String, CaseIterable {
 extension WindowManager {
     func showSettings(_ section: SettingsSection = .general) {
         guard workspace.finishInline(), workspace.voice.phase == .ready else { return }
+        dismissGuideForAction()
         _ = workspace.flush()
         closeHub()
         let window = settingsWindow ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 626, height: 462),
@@ -144,10 +145,13 @@ struct SettingsView: View {
             Spacer()
             Button("在 Finder 中查看") { workspace.showFile() }.buttonStyle(KeyStyle(compact: true))
         }
-        Button("重看三张示例") {
-            workspace.windows?.settingsWindow?.orderOut(nil)
-            workspace.installExamplesIfNeeded(force: true)
-        }.buttonStyle(KeyStyle(compact: true))
+        HStack(spacing: 8) {
+            Button("新手引导…") { workspace.windows?.showGuide() }
+            Button("重看三张示例") {
+                workspace.windows?.settingsWindow?.orderOut(nil)
+                workspace.installExamplesIfNeeded(force: true)
+            }
+        }.buttonStyle(KeyStyle(compact: true)).disabled(workspace.readError)
     }
 
     @ViewBuilder private var reminders: some View {
