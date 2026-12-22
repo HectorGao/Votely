@@ -26,6 +26,19 @@ final class Editor: Identifiable {
     init(_ draft: Draft) { self.draft = draft }
     var parsed: Interpretation { draft.resolved() }
     var schedule: Schedule { draft.customSchedule ?? parsed.schedule }
+    var suggestions: [String] { TaskSplitter.suggest(draft.text, now: draft.reference) }
+
+    func beginSplit() {
+        let rows = suggestions
+        guard rows.count >= 2 else { return }
+        timing = false
+        draft.splitRows = rows
+    }
+
+    func cancelSplit() {
+        draft.splitRows = nil
+        focus = UUID()
+    }
 
     func type(_ value: String) {
         if draft.text.isEmpty && !value.isEmpty { draft.reference = Date() }
@@ -65,6 +78,14 @@ final class Editor: Identifiable {
     func setReminder(_ date: Date?) {
         var plan = schedule
         plan.reminder = date
+        plan.setRepeat(plan.repetition)
+        draft.customSchedule = plan
+    }
+
+    func setRepeat(_ rule: RepeatRule?, now: Date) {
+        var plan = schedule
+        plan.setRepeat(rule)
+        if let alarm = plan.reminder, alarm <= now, let next = plan.nextCycle(after: now) { plan = next }
         draft.customSchedule = plan
     }
 

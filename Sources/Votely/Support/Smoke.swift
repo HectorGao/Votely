@@ -17,8 +17,8 @@ import UserNotifications
             if !test { throw Failure(description: label) }
             log += "OK  " + label + "\n"
         }
-        func snap(_ panel: Panel?, _ name: String) async throws {
-            try await Task.sleep(for: .milliseconds(155))
+        func snap(_ panel: Panel?, _ name: String, delay: Int = 155) async throws {
+            try await Task.sleep(for: .milliseconds(delay))
             guard let panel, panel.isVisible, let content = panel.contentView else {
                 throw Failure(description: "No window: " + name)
             }
@@ -66,6 +66,30 @@ import UserNotifications
             // Only dispatch to the isolated test window, never to other apps.
             panel.sendEvent(event)
         }
+        // Optional frame sequence of the sample window only. Keep file
+        // encoding off the animation's critical path.
+        func turn(_ panel: Panel, _ amount: Int32, _ label: String) async throws {
+            try wheel(panel, amount)
+            guard ProcessInfo.processInfo.environment["VOTELY_CHECK_STACK"] == "1",
+                  let view = panel.contentView else { return }
+            let start = ProcessInfo.processInfo.systemUptime
+            var frames: [NSBitmapImageRep] = []
+            for index in 0...12 {
+                let delay = start + Double(index) / 30 - ProcessInfo.processInfo.systemUptime
+                if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
+                view.layoutSubtreeIfNeeded()
+                panel.displayIfNeeded()
+                guard let frame = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                    throw Failure(description: "missing page turn frame")
+                }
+                view.cacheDisplay(in: view.bounds, to: frame)
+                frames.append(frame)
+            }
+            for (index, frame) in frames.enumerated() {
+                let file = folder.appendingPathComponent(String(format: "\(label)-%02d.png", index))
+                try frame.representation(using: .png, properties: [:])?.write(to: file)
+            }
+        }
         func drag(_ source: Panel, to target: CGPoint, dwell: Bool) async throws {
             try await Task.sleep(for: .milliseconds(120))
             source.contentView?.layoutSubtreeIfNeeded()
@@ -84,14 +108,7 @@ import UserNotifications
             try await Task.sleep(for: .milliseconds(140))
         }
 
-        do {
-            try check(app.testing && app.board.notes.isEmpty && app.alerts == nil, "isolated workspace")
-            try check(windows.statusInstalled, "menu bar item has an icon")
-            let micBefore = AVCaptureDevice.authorizationStatus(for: .audio)
-            let center = UNUserNotificationCenter.current()
-            let noticesBefore = await center.notificationSettings().authorizationStatus
-            let requestsBefore = await center.pendingNotificationRequests().count
-            try check(app.file.url.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL, "temporary data location")
+        func checkDesktop() async throws {
             let hotkeys = Shortcuts()
             let conflicts = hotkeys.register()
             hotkeys.unregister()
@@ -167,24 +184,37 @@ import UserNotifications
                 throw Failure(description: "stack window missing")
             }
             let initial = app.board
+            try await click(stack, x: 224, top: 26)
+            try check(app.focusID == first && windows.cards.count == 1 && stack.turnPage == nil,
+                      "focus hides other stacks and all preview sheets")
+            let slot = windows.freePoint()
+            try check(!initial.visible.contains(where: { $0.position == slot }),
+                      "focus still reserves space for hidden windows")
+            try await snap(stack, "focus")
+            try await click(stack, x: 54, top: 26)
+            try check(app.focusID == nil && windows.cards.count == 2 && app.board == initial,
+                      "exit focus restores all windows without changing the board")
             try wheel(single, -1)
             try wheel(stack, -1, withCommand: true)
             try check(app.board == initial, "single card and modified wheel leave stack alone")
             try wheel(stack, -1)
             try check(windows.cards[second] === stack, "wheel down opens second note in the same panel")
+            try await snap(stack, "turn-up", delay: 75)
+            try await snap(stack, "turned", delay: 325)
             try wheel(stack, -1)
             try check(windows.cards[third] === stack, "wheel down opens third note")
             try wheel(stack, -1)
             try check(app.board == initial && windows.cards[first] === stack, "three wheel ticks wrap around")
             try wheel(stack, 1)
             try check(windows.cards[third] === stack, "wheel up moves backward")
+            try await snap(stack, "turn-down", delay: 75)
             try wheel(stack, -1)
             try await Task.sleep(for: .milliseconds(220))
-            try await click(stack, x: 100, top: stack.frame.height - 40)
+            try await click(stack, x: 100, top: stack.frame.height - 25)
             try check(windows.cards[third] === stack, "click second preview to jump to third note")
             app.reveal(first, preview: false)
             try await Task.sleep(for: .milliseconds(190))
-            try await click(stack, x: 29, top: stack.frame.height - 40)
+            try await click(stack, x: 36, top: stack.frame.height - 25)
             try check(app.board.completed.map(\.id) == [third] && windows.cards[first] === stack,
                       "complete an idea in the preview without changing the top card")
             guard let undo = NSApp.windows.first(where: { $0.title == "Votely 操作反馈" && $0.isVisible }) else {
@@ -241,7 +271,7 @@ import UserNotifications
             try await snap(windows.cards[fourth], "four-pages")
             try check(windows.cards.count == 1, "larger stack uses one desktop window")
             guard let top = windows.cards[fourth] else { throw Failure(description: "larger stack missing") }
-            try await click(top, x: 58, top: top.frame.height - 37)
+            try await click(top, x: 58, top: top.frame.height - 16)
             try check(windows.cards[fourth] == nil && windows.cards.count == 1, "jump to a note beyond two previews")
             app.detach(fourth)
             try check(windows.cards.count == 2, "detach restores separate windows")
@@ -362,8 +392,141 @@ import UserNotifications
                     try check(app.editor.schedule.reminder == early && app.editor.schedule.deadline == nil &&
                               app.editor.draft.text.contains("开会"), "meeting lead time is not a deadline")
                     app.discard()
+                    let repeated = try await VoiceSession.replay(folder.appendingPathComponent("repeat.aiff"))
+                    log += "Synthetic speech: \(repeated)\n"
+                    app.compose()
+                    app.voice.onResult?(repeated, true)
+                    guard let weekly = app.board.active.first, weekly.schedule.repetition == .weekly,
+                          let hour = weekly.schedule.reminder else {
+                        throw Failure(description: "spoken weekly rule")
+                    }
+                    try check(Calendar.current.component(.hour, from: hour) == 16 &&
+                              Calendar.current.component(.weekday, from: hour) == 6, "speech → weekly Friday at 16:00")
+                    let split = try await VoiceSession.replay(folder.appendingPathComponent("split.aiff"))
+                    log += "Synthetic speech: \(split)\n"
+                    let countBefore = app.board.active.count
+                    app.compose()
+                    app.voice.onResult?(split, true)
+                    try check(app.editor.draft.splitRows?.count == 3 && app.board.active.count == countBefore &&
+                              windows.hub.isVisible, "spoken list waits for confirmation before creating cards")
+                    try await snap(windows.hub, "spoken-split")
+                    app.editor.cancelSplit()
+                    try check(app.editor.draft.text == split && app.editor.draft.splitRows == nil, "cancel split restores exact transcript")
+                    app.discard()
                 } catch VoiceIssue.model { log += "SKIP  zh-CN model unavailable\n" }
             } else { log += "SKIP  Tingting voice unavailable\n" }
+            app.compose()
+            app.editor.type("整理收件箱")
+            app.editor.beginTiming()
+            let nextNine = Calendar.current.nextDate(after: Date(), matching: DateComponents(hour: 9, minute: 0, second: 0),
+                                                     matchingPolicy: .nextTime)!
+            app.editor.setReminder(nextNine)
+            try await Task.sleep(for: .milliseconds(180))
+            try await click(windows.hub, x: 244, top: 212)
+            try check(app.editor.schedule.repetition == .weekdays, "choose weekdays with the segmented control")
+            try await snap(windows.hub, "repeat")
+            app.save(app.editor)
+            guard let repeating = app.board.active.first, let record = Reminder(repeating) else {
+                throw Failure(description: "repeating reminder not saved")
+            }
+            let slots = record.requests(at: Date())
+            try check(slots.count == 5, "weekday rule schedules five slots")
+            for slot in slots {
+                let request = try Alerts.request(for: slot, delay: 100)
+                let trigger = request.trigger as? UNCalendarNotificationTrigger
+                try check(trigger?.repeats == true && trigger?.nextTriggerDate() != nil &&
+                          trigger?.dateComponents.weekday == slot.pattern?.weekday && Alerts.item(request) == slot,
+                          "calendar trigger round-trip day \(slot.pattern?.weekday ?? -1)")
+            }
+            try await snap(windows.cards[repeating.id], "repeating-card")
+            app.setFocus(repeating.id)
+            let activeCount = app.board.active.count
+            app.complete(repeating.id)
+            try check(app.focusID == nil && app.board.active.count == activeCount &&
+                      app.board.note(repeating.id)?.nextOccurrenceID != nil, "complete one cycle and exit focus")
+            app.restore(repeating.id)
+            try check(app.board.active.count == activeCount && app.board.note(repeating.id)?.active == true,
+                      "undo completion does not duplicate a repeat")
+            app.compose()
+            app.editor.type("给花浇水，十分钟后提醒我；明天下午五点前交稿；买牛奶")
+            try await snap(windows.hub, "split-hint")
+            try await click(windows.hub, x: 116, top: 185)
+            try check(app.editor.draft.splitRows?.count == 3, "mouse opens split preview")
+            app.editor.draft.splitRows?[2] = "给录音笔买电池"
+            try await snap(windows.hub, "split")
+            app.hide()
+            app.compose()
+            try check(app.editor.draft.splitRows?[2] == "给录音笔买电池", "edited preview survives closing panel")
+            try await Task.sleep(for: .milliseconds(170))
+            try await click(windows.hub, x: 365, top: windows.hub.frame.height - 32)
+            guard let primary = app.board.active.first, primary.text == "给花浇水" else {
+                throw Failure(description: "confirm split")
+            }
+            let separated = app.board.members(of: primary)
+            try check(separated.map(\.text) == ["给花浇水","交稿","给录音笔买电池"] &&
+                      separated[0].schedule.reminder != nil && separated[1].schedule.deadline != nil &&
+                      separated[2].schedule.anchor == nil, "three independent schedules and original order")
+            try await snap(windows.cards[primary.id], "split-stack")
+        }
+
+        func checkExampleStack() async throws {
+            let existing = app.board
+            app.installExamplesIfNeeded()
+            let demos = app.board.active.filter { $0.example != nil }
+            guard let demo = demos.first, let demoWindow = windows.cards[demo.id] else {
+                throw Failure(description: "example stack missing")
+            }
+            try check(demos.count == 3 && app.board.members(of: demo) == demos &&
+                      demos.allSatisfy { $0.schedule.anchor == nil }, "one quiet stack of three examples")
+            try await snap(demoWindow, "welcome")
+            try check(windows.freePoint(stacked: true) != demo.position, "split stacks do not replace the tutorial")
+            try await turn(demoWindow, -1, "next-1")
+            try await snap(demoWindow, "welcome-2", delay: 410)
+            try await turn(demoWindow, -1, "next-2")
+            try await snap(demoWindow, "welcome-3", delay: 400)
+            try check(windows.cards[demos[2].id] === demoWindow, "two turns reach third example")
+            try await turn(demoWindow, 1, "previous-1")
+            try await Task.sleep(for: .milliseconds(360))
+            try check(windows.cards[demos[1].id] === demoWindow, "reverse turn returns to second example")
+            let afterPaging = app.board
+            app.installExamplesIfNeeded()
+            try check(app.board == afterPaging, "relaunch preserves the tutorial reading position")
+            try await turn(demoWindow, 1, "previous-2")
+            try await Task.sleep(for: .milliseconds(365))
+            try await click(demoWindow, x: 132, top: demoWindow.frame.height - 130)
+            try check(app.board.active == existing.active && app.board.completed == existing.completed,
+                      "hiding examples leaves all personal notes and history intact")
+            app.installExamplesIfNeeded()
+            try check(app.board.active == existing.active, "closed tutorial stays closed on relaunch")
+            app.installExamplesIfNeeded(force: true)
+            try check(app.board.active.filter { $0.example != nil }.count == 3 &&
+                      app.board.notes.count == existing.notes.count + 3, "replay reuses the sample cards")
+            guard let replay = windows.cards[demos[0].id] else { throw Failure(description: "missing replay") }
+            try wheel(replay, -1)
+            try await Task.sleep(for: .milliseconds(195))
+            try await click(replay, x: 36, top: replay.frame.height - 25)
+            try check(app.board.note(demos[0].id)?.isCompleted == true &&
+                      windows.cards[demos[1].id] === replay && app.board.note(demos[2].id)?.active == true,
+                      "quick checkmark after turning completes only the lower preview")
+            app.restore(demos[0].id)
+            try check(app.board.active == existing.active + app.board.active.filter { $0.example != nil } &&
+                      app.board.completed == existing.completed, "undo restores tutorial and personal history")
+        }
+
+        do {
+            try check(app.testing && app.board.notes.isEmpty && app.alerts == nil, "isolated workspace")
+            try check(windows.statusInstalled, "menu bar item has an icon")
+            let micBefore = AVCaptureDevice.authorizationStatus(for: .audio)
+            let center = UNUserNotificationCenter.current()
+            let noticesBefore = await center.notificationSettings().authorizationStatus
+            let requestsBefore = await center.pendingNotificationRequests().count
+            try check(app.file.url.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL, "temporary data location")
+            if ProcessInfo.processInfo.environment["VOTELY_CHECK_STACK"] == "1" {
+                _ = try create("保留这张已有的便签")
+            } else {
+                try await checkDesktop()
+            }
+            try await checkExampleStack()
             try check(AVCaptureDevice.authorizationStatus(for: .audio) == micBefore, "no microphone prompt")
             let notificationsAfter = await center.notificationSettings().authorizationStatus
             let requestsAfter = await center.pendingNotificationRequests().count

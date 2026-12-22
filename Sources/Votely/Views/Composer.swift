@@ -11,8 +11,10 @@ struct Composer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             top
-            entry
-            if busy {
+            if editor.draft.splitRows == nil { entry }
+            if editor.draft.splitRows != nil {
+                SplitEditor(workspace: workspace, editor: editor)
+            } else if busy {
                 recording
             } else {
                 if let message = voice.message {
@@ -136,6 +138,19 @@ struct Composer: View {
 
     @ViewBuilder private var preview: some View {
         let value = editor.parsed
+        let count = editor.suggestions.count
+        if count > 1 {
+            Button { editor.beginSplit() } label: {
+                HStack {
+                    Image(systemName: "square.stack")
+                    Text("拆成 \(count) 张待办")
+                    Spacer()
+                    Text("预览").foregroundStyle(Ink.muted)
+                    Image(systemName: "chevron.right").font(.system(size: 11))
+                }.padding(.horizontal, 10).frame(height: 32)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Ink.surface))
+            }.buttonStyle(.plain).help("逐条核对后再保存")
+        }
         if let caution = value.caution {
             VStack(alignment: .leading, spacing: 8) {
                 Text(caution).font(.system(size: 12)).foregroundStyle(Ink.muted)
@@ -210,6 +225,9 @@ struct ScheduleLine: View {
     let now: Date
     var body: some View {
         HStack(spacing: 9) {
+            if let repeating = plan.repeatingLabel {
+                Label(repeating, systemImage: "repeat").foregroundStyle(Ink.muted)
+            }
             if plan.reminder != nil {
                 Label(Stamp.reminder(plan, now: now), systemImage: "bell")
                     .foregroundStyle(plan.deadline != nil ? Ink.muted : Ink.tone(plan.urgency(at: now)))

@@ -16,6 +16,10 @@ struct ScheduleEditor: View {
             if let due = plan.deadline, alarm > due {
                 return "提醒比截止晚 " + Schedule.distance(alarm.timeIntervalSince(due)) + "。"
             }
+            if let repeatName = plan.repeatingLabel {
+                let days = plan.repetition == .weekdays ? "周一至周五" : repeatName
+                return "\(days)重复，下一次在 \(Stamp.name(alarm, now: now, today: true))。"
+            }
             return Stamp.name(alarm, now: now, today: true) + " 提醒一次"
                 + (Stamp.lead(plan, now: now).map { "，" + $0 } ?? "") + "。"
         }
@@ -28,6 +32,18 @@ struct ScheduleEditor: View {
             timeRow("提醒我", symbol: "bell", isOn: Binding(get: { plan.reminder != nil }, set: {
                 editor.setReminder($0 ? future : nil)
             }), date: Binding(get: { plan.reminder ?? future }, set: { editor.setReminder($0) }))
+            if plan.reminder != nil {
+                HStack(spacing: 18) {
+                    Label("重复", systemImage: "repeat").foregroundStyle(Ink.muted)
+                    Picker("重复提醒", selection: Binding<RepeatRule?>(
+                        get: { plan.repetition }, set: { editor.setRepeat($0, now: now) })) {
+                        Text("仅一次").tag(nil as RepeatRule?)
+                        ForEach(RepeatRule.allCases, id: \.self) { rule in
+                            Text(rule.name).tag(Optional(rule))
+                        }
+                    }.labelsHidden().pickerStyle(.segmented)
+                }
+            }
             timeRow("最晚完成", symbol: "flag", isOn: Binding(get: { plan.deadline != nil }, set: {
                 editor.setDeadline($0 ? dueTime : nil, allDay: false)
             }), date: Binding(get: { dueTime }, set: { editor.setDeadline($0, allDay: plan.allDay) }), allDay: plan.allDay)

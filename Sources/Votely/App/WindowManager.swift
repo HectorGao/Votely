@@ -23,7 +23,9 @@ final class WindowManager {
         hub.shortcut = { [weak workspace] key, pressed in workspace?.shortcut(key, pressed: pressed) }
         hub.escape = { [weak workspace] in
             guard let workspace else { return }
-            if workspace.page == .compose, workspace.editor.timing, workspace.voice.phase == .ready {
+            if workspace.page == .compose, workspace.editor.draft.splitRows != nil {
+                workspace.editor.cancelSplit()
+            } else if workspace.page == .compose, workspace.editor.timing, workspace.voice.phase == .ready {
                 workspace.editor.cancelTiming()
             } else { workspace.hide() }
         }
@@ -56,6 +58,7 @@ final class WindowManager {
     func updateStatus() {
         let symbol: String
         if workspace.voice.phase == .listening { symbol = "mic.fill" }
+        else if workspace.focusID != nil { symbol = "moon.fill" }
         else if workspace.board.active.contains(where: { $0.section(at: workspace.now) == .attention }) {
             symbol = "waveform.badge.exclamationmark"
         } else { symbol = "waveform" }
@@ -75,8 +78,8 @@ final class WindowManager {
         }
     }
 
-    func refresh() {
-        let items = workspace.board.visible
+    func refresh(turn: StackDirection? = nil) {
+        let items = workspace.desktop
         let ids = Set(items.map(\.id))
         var retiring = cards.filter { !ids.contains($0.key) }
         cards = cards.filter { ids.contains($0.key) }
@@ -84,16 +87,18 @@ final class WindowManager {
             // Retain the NSPanel (and its gesture state) through a page turn.
             // Otherwise AppKit can deliver the rest of the swipe to another app.
             let card: Panel
+            var previous: UUID?
             if let existing = cards[item.id] {
                 card = existing
             } else if let old = retiring.first(where: { $0.value.stackKey == item.groupKey }) {
                 card = old.value
+                previous = old.key
                 retiring[old.key] = nil
                 if previewID == old.key { previewID = item.id }
             } else {
                 card = Panel("Votely 便签")
             }
-            let peers = workspace.board.members(of: item).filter { $0.id != item.id }
+            let peers = workspace.focusID == nil ? workspace.board.members(of: item).filter { $0.id != item.id } : []
             card.stackKey = item.groupKey
             card.turnPage = nil
             if !peers.isEmpty {
@@ -102,7 +107,12 @@ final class WindowManager {
                     workspace.cycle(id, direction: direction)
                 }
             }
-            let content = DesktopCard(workspace: workspace, note: item, others: peers)
+            let motion: PageTurn?
+            if let turn, let previous, let old = peers.first(where: { $0.id == previous }),
+               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                motion = PageTurn(from: old, direction: turn)
+            } else { motion = nil }
+            let content = DesktopCard(workspace: workspace, note: item, others: peers, motion: motion)
             // A drag has a transient frame until the user releases the mouse.
             if item.id != workspace.draggingID {
                 card.showContent(content, top: item.position)
@@ -122,16 +132,26 @@ final class WindowManager {
         }
     }
 
-    func freePoint(for note: Note? = nil) -> CGPoint {
+    func freePoint(for note: Note? = nil, stacked: Bool = false, replacingExamples: Bool = false) -> CGPoint {
         guard let screen = NSScreen.screens.first(where: { $0.visibleFrame.contains(NSEvent.mouseLocation) })
                 ?? NSScreen.main else { return .zero }
-        var size = CGSize(width: DesktopCard.width, height: 260)
+        var size = CGSize(width: DesktopCard.width, height: stacked ? 345 : 260)
         if let note {
             let preview = NSHostingView(rootView: DesktopCard(workspace: workspace, note: note, others: []))
             size.height = max(140, ceil(preview.fittingSize.height))
         }
-        return Placement.freePoint(size: size, screen: screen.visibleFrame,
-                                   occupied: cards.values.map(\.frame))
+        // Reserve the space of cards temporarily hidden by focus. Replaying
+        // the tutorial can reuse its own space, never that of a mixed stack.
+        let occupied = workspace.board.visible.compactMap { item -> CGRect? in
+            if replacingExamples && workspace.board.members(of: item).allSatisfy({
+                $0.example != nil && workspace.board.drafts[$0.id.uuidString] == nil
+            }) { return nil }
+            if workspace.focusID == nil, let frame = cards[item.id]?.frame { return frame }
+            let peers = workspace.board.members(of: item).filter { $0.id != item.id }
+            let preview = NSHostingView(rootView: DesktopCard(workspace: workspace, note: item, others: peers))
+            return Placement.frame(top: item.position, size: preview.fittingSize, screens: NSScreen.screens.map(\.visibleFrame))
+        }
+        return Placement.freePoint(size: size, screen: screen.visibleFrame, occupied: occupied)
     }
 
     private func anchor(width: CGFloat) -> CGPoint {

@@ -26,6 +26,14 @@ struct HubMenu: View {
             if !workspace.board.shelved.isEmpty {
                 Button("已收起") { workspace.showList(.archive) }
             }
+            if workspace.focusID != nil {
+                Button("退出专注") { workspace.setFocus(nil) }
+            }
+            if workspace.board.active.contains(where: { $0.example != nil }) {
+                Button("收起全部示例") { workspace.hideExamples() }
+            } else {
+                Button("重看三张示例") { workspace.installExamplesIfNeeded(force: true) }
+            }
             Divider()
             if workspace.page == .compose {
                 if let id = workspace.editor.draft.target, let original = workspace.board.note(id)?.original {
@@ -97,6 +105,17 @@ private struct Library: View {
                 } label: {
                     Label(notice, systemImage: "exclamationmark.circle").foregroundStyle(Ink.wine)
                         .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                }.buttonStyle(.plain)
+            }
+            if workspace.focusID != nil && !archive {
+                Button { workspace.setFocus(nil) } label: {
+                    HStack {
+                        Image(systemName: "moon.fill")
+                        Text("正在专注").fontWeight(.medium)
+                        Spacer()
+                        Text("显示全部便签").foregroundStyle(Ink.muted)
+                    }.padding(.horizontal, 10).frame(height: 32)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Ink.surface))
                 }.buttonStyle(.plain)
             }
             if hasDraft && !archive {
@@ -243,6 +262,10 @@ private struct LibraryRow: View {
                 NSPasteboard.general.setString(item.text, forType: .string)
             }
             if !archive {
+                Button(workspace.focusID == item.id ? "退出专注" : "只看这一张") {
+                    workspace.setFocus(workspace.focusID == item.id ? nil : item.id)
+                    workspace.hide()
+                }
                 Button("完成") { workspace.complete(item.id) }
                 Button("仅收起") { workspace.archive(item.id) }
             }

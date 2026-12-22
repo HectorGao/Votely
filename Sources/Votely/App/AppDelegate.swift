@@ -45,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         #endif
+        workspace.installExamplesIfNeeded()
         shortcuts.action = { [weak self] key, down in self?.workspace.shortcut(key, pressed: down) }
         let conflicts = shortcuts.register()
         if !conflicts.isEmpty { workspace.shortcutNotice = conflicts.joined(separator: "、") + " 不可用，请从菜单栏操作。" }

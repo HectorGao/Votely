@@ -59,6 +59,7 @@ extension Draft {
         if let alarm = input.schedule.reminder {
             merged.reminder = alarm
             merged.leadMinutes = input.schedule.leadMinutes
+            merged.setRepeat(input.schedule.repetition ?? prior.repetition, calendar: calendar)
         }
         if let due = input.schedule.deadline {
             merged.deadline = due
@@ -103,7 +104,9 @@ public enum MandarinTime {
     }()
     private static let wholeDay = try! NSRegularExpression(pattern: "^(\(limit))?(\(day))(之前|前|截止|到期)?")
     private static let directTask = try! NSRegularExpression(pattern: "^[，, ]*(?:交(?:摘要|稿|作业|材料|计划|报告|表|预算|申请|文件|款|费|论文|任务)|上交|提交|完成|发出|发给|寄出|还清|交付|付清|还书|结清)")
-    private static let recurring = try! NSRegularExpression(pattern: "每(?:天|日|周|星期|晚|月|年|次|隔|个|小时|分钟)|工作日|隔周|每逢")
+    private static let recurring = try! NSRegularExpression(pattern: "每(?:天|日|周|星期|礼拜|早|晚|月|年|次|隔|个|小时|分钟)|工作日|隔周|每逢")
+    private static let supportedRepeat = try! NSRegularExpression(
+        pattern: "(?:每个?)?工作日|每天|每日|每晚|每早|每(?:周|星期|礼拜)[一二三四五六日天1-7]")
     private static let unparsedDate = try! NSRegularExpression(
         pattern: "下下|(?:上|下|本|这)个?月|周末|年底|月底|月末|月初|(?:去|今|明|后|[0-9])年|(?:[0-9]|[一二三四五六七八九十])\\s*(?:号|日|月)|今天|明天|后天|明早|明晚|今晚|下周|下星期|下礼拜|\\d{1,2}[/.-]\\d{1,2}|(?:[0-9]+|[一二三四五六七八九十]+)天后")
     private static let conditional = try! NSRegularExpression(pattern: "如果|要是|有空|也许|可能|(?:不必|不用|不要|取消|别|无需|不需要|不想)(?!忘).{0,30}?(?:提醒|通知我|叫我)|假如|是不是|要不要|再考虑|比如|例如")
@@ -128,7 +131,42 @@ public enum MandarinTime {
             return reminderIntent.contains(where: raw.contains) ? uncertain("请点时钟单独设置提醒") : result
         }
         if recurring.firstMatch(in: raw, range: full) != nil {
-            return reminderIntent.contains(where: raw.contains) ? uncertain("暂不支持重复提醒，可点时钟设一次") : result
+            guard reminderIntent.contains(where: raw.contains) else { return result }
+            guard let repeatMatch = supportedRepeat.firstMatch(in: raw, range: full) else {
+                return uncertain("支持每天、工作日或每周，请点时钟确认")
+            }
+            let token = source.substring(with: repeatMatch.range)
+            let rule: RepeatRule
+            let dayText: String
+            if token.contains("工作日") { rule = .weekdays; dayText = "明天" }
+            else if token.contains("周") || token.contains("星期") || token.contains("礼拜") {
+                rule = .weekly
+                dayText = String(token.dropFirst())
+            } else {
+                rule = .daily
+                dayText = token == "每晚" ? "明晚" : token == "每早" ? "明早" : "明天"
+            }
+            // Use a reference one day earlier to read the wall clock, even if
+            // today's instance has passed. Schedule the next matching day.
+            let plain = source.replacingCharacters(in: repeatMatch.range, with: dayText)
+            let plainRange = NSRange(plain.startIndex..., in: plain)
+            let clocks = expression.matches(in: plain, range: plainRange)
+            guard recurring.firstMatch(in: plain, range: plainRange) == nil,
+                  clocks.count == 1, let clock = clocks.first, clock.range(at: 4).location == repeatMatch.range.location,
+                  let reference = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: now)) else {
+                return uncertain("请确认重复日期和时间")
+            }
+            var parsed = parse(plain, now: reference, calendar: calendar)
+            guard let anchor = parsed.schedule.reminder, parsed.schedule.deadline == nil,
+                  let fire = rule.next(after: now, matching: anchor, calendar: calendar) else {
+                return uncertain("请点时钟确认重复提醒的具体时刻")
+            }
+            let lead = parsed.schedule.leadMinutes
+            parsed.schedule.reminder = fire
+            parsed.schedule.leadMinutes = lead
+            parsed.schedule.setRepeat(rule, calendar: calendar)
+            if parsed.timeOnly { parsed.text = raw }
+            return parsed
         }
         // “五点前交稿，提前十分钟提醒我” and a separate spoken addendum
         // “截止前十分钟提醒我” share the same explicit deadline.

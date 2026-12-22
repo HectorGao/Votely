@@ -6,6 +6,8 @@ struct DesktopCard: View {
     let workspace: Workspace
     let note: Note
     let others: [Note]
+    var motion: PageTurn? = nil
+    private var focused: Bool { workspace.focusID == note.id }
     private var now: Date { workspace.now }
     private var plan: Schedule { note.schedule }
     private var tone: Color { Ink.tone(plan.urgency(at: now)) }
@@ -18,10 +20,30 @@ struct DesktopCard: View {
     }
 
     var body: some View {
+        if let motion {
+            TurnTimeline(turn: motion) { pose in deck(at: pose) }
+        } else { deck(at: nil) }
+    }
+
+    private func deck(at pose: PageTurn.Pose?) -> some View {
         ZStack(alignment: .bottom) {
-            if others.count > 1 { backing(inset: 20, bottom: 0) }
-            if hasStack { backing(inset: 10, bottom: others.count > 1 ? 6 : 0) }
-            Surface(radius: 14) {
+            if others.count > 2 { overflow }
+            if hasStack { previews(at: pose).padding(.bottom, overflowHeight) }
+            Group {
+                if let motion, let pose {
+                    let old = DesktopCard(workspace: workspace, note: motion.from,
+                                          others: [note] + others.filter { $0.id != motion.from.id })
+                    TurningPage(turn: motion, pose: pose, incoming: sheet, outgoing: old.sheet)
+                } else { sheet }
+            }
+            .shadow(color: .black.opacity(hasStack ? 0.14 : 0), radius: 4, y: 3)
+            .padding(.bottom, CGFloat(min(2, others.count)) * Self.step + overflowHeight)
+        }
+        .fixedSize()
+    }
+
+    private var sheet: some View {
+        Surface(radius: 14) {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     Button { workspace.compose(note.id) } label: {
@@ -36,14 +58,13 @@ struct DesktopCard: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: hasStack && plan.anchor == nil ? 62 : 0, alignment: .leading)
                         .padding(.top, 18).padding(.bottom, plan.anchor == nil ? 18 : 24)
                         .contentShape(Rectangle())
                     }.buttonStyle(.plain).help("编辑完整便签").accessibilityHint("打开编辑")
                     if plan.anchor != nil { timing }
                     if note.pendingReason != nil && plan.anchor == nil { choices }
                     controls
-                    if hasStack { footer }
                 }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 14)
                 .frame(width: Self.width)
             }
@@ -57,13 +78,11 @@ struct DesktopCard: View {
                         }.allowsHitTesting(false)
                 }
             }
-            .padding(.bottom, hasStack ? (others.count > 1 ? 12 : 6) : 0)
-        }
-        .fixedSize()
         .contextMenu {
             Button("编辑便签") { workspace.compose(note.id) }
             Button("设置时间…") { workspace.compose(note.id, timing: true) }
             Button(note.isFloating ? "取消置顶" : "置顶这一张") { workspace.toggleFloat(note.id) }
+            Button(focused ? "退出专注" : "只看这一张") { workspace.setFocus(focused ? nil : note.id) }
             stackCommands
             Divider()
             Button("复制文字") {
@@ -76,16 +95,12 @@ struct DesktopCard: View {
         }
     }
 
-    private func backing(inset: CGFloat, bottom: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 13)
-            .fill(Ink.surface)
-            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Ink.text.opacity(0.15)))
-            .frame(width: Self.width - 2 * inset, height: 38).padding(.bottom, bottom)
-    }
-
     private var header: some View {
         HStack(spacing: 4) {
-            if !note.isFloating {
+            if focused {
+                Button("退出专注") { workspace.setFocus(nil) }
+                    .buttonStyle(KeyStyle(compact: true))
+            } else if !note.isFloating {
                 Menu {
                     if hasStack {
                         ForEach([note] + others) { item in
@@ -105,7 +120,9 @@ struct DesktopCard: View {
                     HStack(spacing: 5) {
                         if hasStack {
                             Image(systemName: "square.3.layers.3d")
-                            Text("\(others.count + 1) 张")
+                            if let index = note.example {
+                                Text("示例 \(index + 1)/3").monospacedDigit()
+                            } else { Text("\(others.count + 1) 张") }
                         } else { Grip(); Text("桌面便签") }
                         Image(systemName: "chevron.down").font(.system(size: 9, weight: .medium))
                     }.font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.muted).frame(height: 26)
@@ -118,6 +135,8 @@ struct DesktopCard: View {
                 .frame(maxWidth: .infinity).frame(height: 28)
                 .overlay { Grip().allowsHitTesting(false) }
                 .help("拖动便签，拖至另一张中心停留后松开可叠放")
+            Tool(symbol: focused ? "moon.fill" : "moon", title: focused ? "退出专注" : "只看这一张",
+                 selected: focused) { workspace.setFocus(focused ? nil : note.id) }
             Tool(symbol: "pencil", title: "编辑便签") { workspace.compose(note.id) }
             Tool(symbol: "clock", title: "设置时间") { workspace.compose(note.id, timing: true) }
             Tool(symbol: note.isFloating ? "pin.fill" : "pin", title: note.isFloating ? "取消置顶" : "置顶这一张",
@@ -126,10 +145,14 @@ struct DesktopCard: View {
     }
 
     @ViewBuilder private var stackCommands: some View {
+        if note.example != nil {
+            Button("收起全部示例") { workspace.hideExamples() }
+            Divider()
+        }
         if note.group != nil && (hasStack || note.isFloating) {
             Button("移出这一叠") { workspace.detach(note.id) }
         }
-        if !note.isFloating {
+        if !note.isFloating && !focused {
             let targets = workspace.board.visible.filter { !$0.isFloating && $0.groupKey != note.groupKey }
             if !targets.isEmpty {
                 Menu(hasStack ? "整叠合并到" : "叠放到") {
@@ -154,6 +177,10 @@ struct DesktopCard: View {
                 }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.85).foregroundStyle(tone)
                     .contentShape(Rectangle())
             }.buttonStyle(.plain)
+            if let repeating = plan.repeatingLabel {
+                Label(repeating + (plan.regularReminder == nil ? "重复" : "重复 · 仅本次推迟"), systemImage: "repeat")
+                    .font(.system(size: 12)).foregroundStyle(Ink.muted)
+            }
             if plan.reminder != nil && plan.deadline != nil {
                 Label(Stamp.reminder(plan, now: now), systemImage: plan.alertDue(at: now) ? "bell.badge" : "bell")
                     .font(.system(size: 12)).monospacedDigit().foregroundStyle(Ink.muted)
@@ -203,50 +230,103 @@ struct DesktopCard: View {
                 }.buttonStyle(.plain).help("滚轮或双指上下滑动，也可点按翻到下一张")
                     .accessibilityLabel("下一张")
             }
+            if note.example != nil {
+                Button("收起示例") { workspace.hideExamples() }
+                    .buttonStyle(KeyStyle(kind: .quiet, compact: true)).help("收起全部未改写的示例")
+            }
             Spacer()
             if plan.alertDue(at: now) {
                 Button("10 分钟后提醒") { workspace.snooze(note.id) }.buttonStyle(KeyStyle())
             }
             Button { workspace.complete(note.id) } label: {
-                Label("完成", systemImage: "checkmark")
+                Label(plan.repetition == nil ? "完成" : "完成本次", systemImage: "checkmark")
             }.buttonStyle(KeyStyle(kind: plan.alertDue(at: now) ? .primary : .light))
                 .help("完成并移到「已完成」")
         }
     }
 
-    private var footer: some View {
+    private static let step: CGFloat = 50
+    private var overflowHeight: CGFloat { others.count > 2 ? 31 : 0 }
+
+    /// Rotate the exposed edges with the front sheet. Only adjacent turns
+    /// translate the rows; a jump through the full list can skip many cards.
+    private func previews(at pose: PageTurn.Pose?) -> some View {
+        let count = min(2, others.count)
+        let height = Self.step * CGFloat(count)
+        let shift: CGFloat = {
+            guard let motion, let pose else { return 0 }
+            if motion.direction == .next && others.last?.id == motion.from.id { return pose.edgeShift }
+            if motion.direction == .previous && others.first?.id == motion.from.id { return -pose.edgeShift }
+            return 0
+        }()
+        return ZStack(alignment: .bottom) {
+            if shift < 0 {
+                exposed(others.count > count ? others[count] : note, depth: CGFloat(count + 1) + shift)
+                    .padding(.bottom, -(1 + shift) * Self.step)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            if count == 2 {
+                exposed(others[1], depth: 2 + shift).padding(.bottom, -shift * Self.step)
+            }
+            exposed(others[0], depth: 1 + shift).padding(.bottom, height - (1 + shift) * Self.step)
+            if shift > 0 {
+                exposed(note, depth: shift).padding(.bottom, height - shift * Self.step)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .frame(width: Self.width, height: height + 22, alignment: .bottom)
+        .clipped()
+        .allowsHitTesting(shift == 0)
+    }
+
+    private func exposed(_ item: Note, depth: CGFloat) -> some View {
+        let summary = String(item.text.dropFirst(item.title.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let paper = depth < 1.5 ? Ink.paleSheet : Ink.deepSheet
+        return HStack(spacing: 6) {
+            CompleteButton(workspace: workspace, item: item)
+            Button { workspace.reveal(item.id, preview: false) } label: {
+                HStack(spacing: 7) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.title).font(.system(size: 14, weight: .medium)).lineLimit(1)
+                        if !summary.isEmpty {
+                            Text(summary).lineLimit(1).font(.system(size: 11.5)).foregroundStyle(Ink.muted)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    if item.schedule.anchor != nil {
+                        Text(Stamp.primary(item.schedule, now: now))
+                            .font(.system(size: 11.5)).foregroundStyle(Ink.tone(item.schedule.urgency(at: now)))
+                            .monospacedDigit().fixedSize()
+                    }
+                    Image(systemName: "chevron.up").font(.system(size: 10, weight: .medium)).foregroundStyle(Ink.muted)
+                }.frame(height: Self.step - 2).contentShape(Rectangle())
+            }.buttonStyle(.plain).help("翻到「\(String(item.title.prefix(32)))」")
+        }
+        .foregroundStyle(Ink.text).padding(.horizontal, 13)
+        .frame(width: Self.width - 12 * depth, height: Self.step)
+        .padding(.top, 22)
+        .background {
+            RoundedRectangle(cornerRadius: 13, style: .continuous).fill(paper)
+                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Ink.text.opacity(0.13)))
+                .shadow(color: .black.opacity(0.13), radius: 3, y: 2)
+        }
+    }
+
+    private var overflow: some View {
         let hidden = others.dropFirst(2)
         let attention = hidden.filter { $0.section(at: now) == .attention }
-        return VStack(spacing: 0) {
-            Rule().padding(.bottom, 5)
-            ForEach(others.prefix(2)) { item in
-                HStack(spacing: 5) {
-                    CompleteButton(workspace: workspace, item: item)
-                    Button { workspace.reveal(item.id, preview: false) } label: {
-                        HStack(spacing: 6) {
-                            Text(item.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                            Spacer(minLength: 0)
-                            if item.schedule.anchor != nil {
-                                Text(Stamp.primary(item.schedule, now: now))
-                                    .foregroundStyle(Ink.tone(item.schedule.urgency(at: now)))
-                                    .monospacedDigit().fixedSize()
-                            }
-                            Image(systemName: "chevron.right").foregroundStyle(Ink.muted).font(.system(size: 10))
-                        }.font(.system(size: 12)).frame(height: 28).contentShape(Rectangle())
-                    }.buttonStyle(.plain).help("翻到「\(String(item.title.prefix(32)))」")
-                }
-            }
-            if let first = attention.first ?? hidden.first {
-                Button { workspace.reveal(first.id, preview: false) } label: {
-                    HStack {
-                        Text("另有 \(hidden.count) 张")
-                        if !attention.isEmpty { Text("其中 \(attention.count) 张已到时间").foregroundStyle(Ink.wine) }
-                        Spacer()
-                        Image(systemName: "ellipsis")
-                    }.font(.system(size: 12)).foregroundStyle(Ink.muted).frame(height: 23).contentShape(Rectangle())
-                }.buttonStyle(.plain).help("跳到后面的便签，优先查看已经到时间的那张")
-            }
-        }.padding(.top, 11)
+        return Button {
+            if let first = attention.first ?? hidden.first { workspace.reveal(first.id, preview: false) }
+        } label: {
+            HStack(spacing: 8) {
+                Text("另有 \(hidden.count) 张")
+                if !attention.isEmpty { Text("其中 \(attention.count) 张已到时间").foregroundStyle(Ink.wine) }
+                Spacer()
+                Image(systemName: "ellipsis")
+            }.padding(.horizontal, 17).font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Ink.muted).frame(width: Self.width - 36, height: overflowHeight)
+                .padding(.top, 22).background(RoundedRectangle(cornerRadius: 12).fill(Ink.surface))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).help("优先翻到后面已到时间的便签")
     }
 }
 

@@ -48,14 +48,15 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
 
     private func apply(version: Int, ask: Bool) async {
         var permission = await center.notificationSettings().authorizationStatus
-        if permission == .notDetermined && ask && desired.contains(where: { $0.fire > Date() }) {
+        if permission == .notDetermined && ask && desired.contains(where: { $0.fire > Date() || $0.repetition != nil }) {
             _ = try? await center.requestAuthorization(options: [.alert, .sound])
             permission = await center.notificationSettings().authorizationStatus
         }
         let requests = await center.pendingNotificationRequests()
         let delivered = await center.deliveredNotifications()
         guard revision == version else { return }
-        let upcoming = desired.filter { $0.fire > Date() }
+        let now = Date()
+        let upcoming = desired.flatMap { $0.requests(at: now) }
         var pending: [String: Reminder] = [:]
         var remove: [String] = []
         for request in requests where request.identifier.hasPrefix(Reminder.prefix) {
@@ -69,7 +70,7 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
             let request = delivered.request
             guard request.identifier.hasPrefix(Reminder.prefix) else { return nil }
             if let item = Self.item(request),
-               desired.contains(where: { $0.id == item.id && $0.fire == item.fire }) { return nil }
+               desired.contains(where: { item.matches($0, deliveredAt: delivered.date) }) { return nil }
             return request.identifier
         }
         if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale) }
@@ -81,8 +82,8 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
         var failed = false
         for item in plan.schedule {
             guard version == revision else { return }
-            let delay = item.fire.timeIntervalSinceNow
-            guard delay > 0 else { continue }
+            let delay = (item.delivery ?? item.fire).timeIntervalSinceNow
+            guard item.pattern != nil || delay > 0 else { continue }
             do {
                 let request = try Self.request(for: item, delay: delay)
                 try await center.add(request)
@@ -103,7 +104,12 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
         content.sound = .default
         content.categoryIdentifier = item.lateIfSnoozed ? "short" : "note"
         content.userInfo = ["note": try JSONEncoder().encode(item)]
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, delay), repeats: false)
+        let trigger: UNNotificationTrigger
+        if let pattern = item.pattern {
+            trigger = UNCalendarNotificationTrigger(dateMatching: pattern, repeats: true)
+        } else {
+            trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, delay), repeats: false)
+        }
         return UNNotificationRequest(identifier: item.identifier, content: content, trigger: trigger)
     }
 
@@ -117,7 +123,8 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                              willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         guard let reminder = Self.item(notification.request) else { return [] }
-        let isCurrent = await MainActor.run { desired.contains(reminder) }
+        let date = notification.date
+        let isCurrent = await MainActor.run { desired.contains { reminder.matches($0, deliveredAt: date) } }
         return isCurrent ? [.banner, .list, .sound] : []
     }
 
@@ -131,6 +138,10 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
         case UNNotificationDefaultActionIdentifier: action = .open
         default: return
         }
-        await MainActor.run { onResponse?(reminder, action) }
+        let date = response.notification.date
+        await MainActor.run {
+            guard let current = desired.first(where: { reminder.matches($0, deliveredAt: date) }) else { return }
+            onResponse?(current, action)
+        }
     }
 }

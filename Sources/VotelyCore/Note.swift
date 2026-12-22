@@ -3,8 +3,14 @@ import CoreGraphics
 
 public struct Schedule: Equatable, Codable, Sendable {
     public var reminder: Date? {
-        didSet { if reminder != oldValue { leadMinutes = nil } }
+        didSet {
+            if reminder != oldValue { leadMinutes = nil; regularReminder = nil }
+            if reminder == nil { repetition = nil }
+        }
     }
+    public var repetition: RepeatRule?
+    /// Snoozing only affects one occurrence. The next one uses the regular clock.
+    public var regularReminder: Date?
     /// Records how “五点之前提醒我” became an earlier reminder, not a second deadline.
     public var leadMinutes: Int?
     /// For an all-day deadline this is midnight at the start of the following day.
@@ -70,6 +76,9 @@ public struct Note: Codable, Identifiable, Equatable, Sendable {
     public var position: CGPoint
     public var isFloating = false
     public var group: UUID?
+    /// An edited example becomes a regular, user-owned note.
+    public var example: Int?
+    public var nextOccurrenceID: UUID?
     public var archivedAt: Date?
     public enum Closure: String, Codable, Sendable { case completed, shelved }
     public var closedAs: Closure?
@@ -112,6 +121,7 @@ public struct Draft: Equatable, Codable, Sendable {
     public var marked: Bool
     public var customSchedule: Schedule?
     public var sourceText: String?
+    public var splitRows: [String]?
     public var reference: Date
     public var key: String { target?.uuidString ?? "new" }
 

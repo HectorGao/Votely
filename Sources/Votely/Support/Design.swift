@@ -16,6 +16,8 @@ enum Ink {
     }
 
     static let paper = pair(0xF8F7F2, 0x242623)
+    static let paleSheet = pair(0xF1EFE7, 0x30332F)
+    static let deepSheet = pair(0xEAE7DC, 0x393D37)
     static let text = pair(0x232624, 0xF5F3EC)
     static let muted = pair(0x62665F, 0xB7BBB5)
     static let surface = pair(0xECEBE5, 0x343732)

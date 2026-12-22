@@ -16,6 +16,11 @@ final class Workspace {
     var shortcutNotice: String?
     var stackTarget: UUID?
     var draggingID: UUID?
+    private(set) var focusID: UUID?
+    var desktop: [Note] {
+        if let focusID, let note = board.note(focusID), note.active { return [note] }
+        return board.visible
+    }
     var appearance: String {
         didSet {
             if !testing { UserDefaults.standard.set(appearance, forKey: "appearance") }
@@ -47,11 +52,12 @@ final class Workspace {
 
     func setupAlerts() {
         guard !testing && !readError else { return }
+        advanceRepeats(at: Date())
         let client = Alerts()
         alerts = client
         client.onResponse = { [weak self] reminder, action in
             guard let self, let note = board.note(reminder.id), note.active,
-                  note.schedule.reminder == reminder.fire else { return }
+                  note.schedule.reminder == reminder.fire, note.schedule.repetition == reminder.repetition else { return }
             switch action {
             case .open: reveal(note.id)
             case .done: complete(note.id)
@@ -71,28 +77,41 @@ final class Workspace {
     func tick(_ date: Date = Date(), reconcile: Bool = false) {
         let previous = now
         now = date
+        let newDay = !Calendar.current.isDate(previous, inSameDayAs: date)
+        if newDay || reconcile { advanceRepeats(at: date) }
         let crossed = board.active.contains { note in
             note.schedule.alertDue(at: date) != note.schedule.alertDue(at: previous)
                 || note.schedule.urgency(at: date) != note.schedule.urgency(at: previous)
         }
         if crossed || reconcile { windows?.refresh() }
-        if reconcile { alerts?.reconcile(board: board, ask: false) }
+        if reconcile || newDay { alerts?.reconcile(board: board, ask: false) }
+    }
+
+    private func advanceRepeats(at date: Date) {
+        var updated = board
+        updated.advanceRepeats(at: date)
+        guard updated != board else { return }
+        let oldTime = editor.draft.target.flatMap(board.note)?.schedule
+        if commit(updated), let id = editor.draft.target, editor.draft.customSchedule == oldTime {
+            syncEditorTime(id)
+        }
     }
 
     @discardableResult
-    private func commit(_ candidate: Board, ask: Bool = false) -> Bool {
+    private func commit(_ candidate: Board, ask: Bool = false, turn: StackDirection? = nil) -> Bool {
         guard !readError else { return false }
         do {
             try file.write(candidate)
             let notesChanged = board.notes != candidate.notes
             let before = board.active.compactMap(Reminder.init).sorted { $0.id < $1.id }
             board = candidate
+            if let focusID, board.note(focusID)?.active != true { self.focusID = nil }
             draftWrite?.cancel()
             dirty = false
             storageNotice = nil
             let after = board.active.compactMap(Reminder.init).sorted { $0.id < $1.id }
             if before != after || ask { alerts?.reconcile(board: board, ask: ask) }
-            if notesChanged { windows?.refresh() }
+            if notesChanged { windows?.refresh(turn: turn) }
             return true
         } catch {
             storageNotice = "保存失败，原文件未覆盖。请检查磁盘和文件夹权限。"
@@ -109,7 +128,7 @@ final class Workspace {
         } else {
             clean = draft.text.isEmpty && draft.customSchedule?.anchor == nil && !draft.marked
         }
-        board.drafts[draft.key] = clean ? nil : draft
+        board.drafts[draft.key] = clean && draft.splitRows == nil ? nil : draft
         dirty = true
         draftWrite?.cancel()
         draftWrite = Task { [weak self] in
@@ -131,6 +150,41 @@ final class Workspace {
         windows?.showHub()
     }
 
+    // A same-version reinstall can keep the .app directory and only replace
+    // its executable. A normal launch or move preserves the executable inode.
+    static var installationKey: String {
+        let bundle = Bundle.main
+        let version = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+        let file = bundle.executableURL ?? bundle.bundleURL
+        let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
+        let fileNumber = (attributes?[.systemFileNumber] as? NSNumber)?.stringValue ?? "bundle"
+        return version + "-" + fileNumber
+    }
+
+    func installExamplesIfNeeded(force: Bool = false) {
+        guard !readError, let windows else { return }
+        let key = Self.installationKey
+        guard force || board.exampleInstallation != key else { return }
+        var candidate = board
+        candidate.showExamples(installation: key, at: windows.freePoint(stacked: true, replacingExamples: true),
+                               now: Date(), force: force)
+        if commit(candidate), force { setFocus(nil); windows.closeHub() }
+    }
+
+    func hideExamples() {
+        var candidate = board
+        candidate.hideExamples(at: Date())
+        if commit(candidate) {
+            windows?.toast("已收起示例", action: "重看") { [weak self] in self?.installExamplesIfNeeded(force: true) }
+        }
+    }
+
+    func setFocus(_ id: UUID?) {
+        guard id == nil || id.flatMap(board.note)?.active == true else { return }
+        focusID = id
+        windows?.refresh()
+    }
+
     func compose(_ target: UUID? = nil, timing: Bool = false, activate: Bool = true) {
         guard !readError else { showList(); return }
         guard voice.phase == .ready else { windows?.showHub(); return }
@@ -144,7 +198,7 @@ final class Workspace {
             if self?.editor === next { self?.cache(value) }
         }
         editor = next
-        if timing { next.beginTiming() }
+        if timing && draft.splitRows == nil { next.beginTiming() }
         page = .compose
         voice.clearMessage()
         windows?.showHub(activate: activate)
@@ -165,6 +219,7 @@ final class Workspace {
 
     func save(_ source: Editor) {
         guard source === editor, page == .compose, voice.phase == .ready else { return }
+        if source.draft.splitRows != nil { saveSplit(source); return }
         let draft = source.draft
         let previous = draft.target.flatMap(board.note)
         let date = Date()
@@ -175,18 +230,43 @@ final class Workspace {
             return
         }
         if previous == nil, let windows { candidate.move(id, to: windows.freePoint(for: note)) }
-        let ask = note.schedule.reminder != nil && note.schedule.reminder != previous?.schedule.reminder
+        let ask = note.schedule.reminder != nil && (note.schedule.reminder != previous?.schedule.reminder
+            || note.schedule.repetition != previous?.schedule.repetition)
         guard commit(candidate, ask: ask) else { return }
         source.changed = nil
         windows?.closeHub()
         if previous == nil {
-            let message = source.parsed.caution != nil ? "已保留原话，时间待确认" : "已钉到桌面"
+            let message = source.parsed.caution != nil ? "已保留原话，时间待确认"
+                : focusID == nil ? "已钉到桌面" : "已保存，退出专注后显示"
             windows?.toast(message, action: "撤销", view: { [weak self] in self?.reveal(id) }) { [weak self] in
                 self?.archive(id)
             }
         } else {
             windows?.toast("便签已更新", action: "查看") { [weak self] in self?.reveal(id) }
         }
+    }
+
+    private func saveSplit(_ source: Editor) {
+        let date = Date()
+        let pieces = source.draft.splitParts()
+        guard pieces.count > 1 else { return }
+        for (index, piece) in pieces.enumerated() {
+            let check = Editor(piece)
+            if !check.validate(now: date, previous: piece.target.flatMap(board.note)?.schedule) {
+                source.issue = "第 \(index + 1) 张，" + (check.issue ?? "请核对内容和时间。")
+                return
+            }
+        }
+        var next = board
+        let point = windows?.freePoint(stacked: true) ?? .zero
+        let ids = next.saveSplit(source.draft, position: point, now: date)
+        guard let first = ids.first else { source.issue = "原便签状态已改变，请重新打开。"; return }
+        let ask = ids.contains { next.note($0)?.schedule.reminder != nil }
+        guard commit(next, ask: ask) else { return }
+        source.changed = nil
+        windows?.closeHub()
+        let message = focusID == nil ? "已拆成 \(ids.count) 张便签" : "已保存 \(ids.count) 张，退出专注后全部显示"
+        windows?.toast(message, action: "查看") { [weak self] in self?.reveal(first) }
     }
 
     func complete(_ id: UUID, at time: Date = Date()) { close(id, completed: true, at: time) }
@@ -202,7 +282,8 @@ final class Workspace {
             cancelVoice()
             windows?.closeHub()
         }
-        windows?.toast(completed ? "已完成" : "已收起", action: "撤销", completed: completed,
+        let done = next.note(id)?.nextOccurrenceID == nil ? "已完成" : "本次已完成，已安排下次"
+        windows?.toast(completed ? done : "已收起", action: "撤销", completed: completed,
                        view: { [weak self] in self?.showList(completed ? .completed : .archive) }) { [weak self] in
             self?.restore(id)
         }
@@ -212,6 +293,7 @@ final class Workspace {
         guard let note = board.note(id), !note.active else { return }
         var next = board
         next.restore(id)
+        next.advanceRepeats(at: Date())
         if commit(next, ask: (note.schedule.reminder ?? .distantPast) > Date()) { windows?.peek(id) }
     }
 
@@ -247,9 +329,13 @@ final class Workspace {
 
     func reveal(_ id: UUID, preview: Bool = true) {
         guard board.note(id)?.active == true else { return }
-        var next = board
-        next.reveal(id)
-        if next != board && !commit(next) { return }
+        if focusID != nil {
+            setFocus(id)
+        } else {
+            var next = board
+            next.reveal(id)
+            if next != board && !commit(next, turn: .next) { return }
+        }
         if preview {
             if voice.phase == .ready { windows?.closeHub() }
             windows?.peek(id)
@@ -263,9 +349,10 @@ final class Workspace {
     }
 
     func cycle(_ id: UUID, direction: StackDirection = .next) {
+        guard focusID == nil else { return }
         var next = board
         next.cycle(id, direction: direction)
-        if next != board { _ = commit(next) }
+        if next != board { _ = commit(next, turn: direction) }
     }
 
     func move(_ id: UUID, to point: CGPoint) {
@@ -304,13 +391,20 @@ final class Workspace {
     }
 
     func beginVoice(held: Bool = false) {
-        guard page == .compose, voice.phase == .ready else { return }
+        guard page == .compose, voice.phase == .ready, editor.draft.splitRows == nil else { return }
         if editor.draft.text.isEmpty { editor.draft.reference = Date() }
         voice.begin(held: held)
     }
 
     private func received(_ text: String, auto: Bool) {
         let spokenPrefix = editor.draft.text
+        if !TaskSplitter.suggest(text, now: Date()).isEmpty {
+            let separator = spokenPrefix.isEmpty || spokenPrefix.hasSuffix("\n") ? "" : "\n"
+            editor.type(spokenPrefix + separator + text)
+            editor.beginSplit()
+            windows?.showHub()
+            return
+        }
         // If a draft already exists, let the person review before pinning.
         let saveOnRelease = auto && editor.draft.target == nil &&
             spokenPrefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&

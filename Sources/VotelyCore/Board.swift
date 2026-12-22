@@ -3,6 +3,7 @@ import CoreGraphics
 
 public struct Board: Codable, Equatable, Sendable {
     public private(set) var notes: [Note] = []
+    public private(set) var exampleInstallation: String?
     public var drafts: [String: Draft] = [:]
     public init() {}
 
@@ -45,6 +46,7 @@ public struct Board: Codable, Equatable, Sendable {
     @discardableResult
     public mutating func save(_ draft: Draft, position: CGPoint = .zero,
                               now: Date = Date(), calendar: Calendar = .current) -> UUID? {
+        guard draft.splitRows == nil else { return nil }
         let raw = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return nil }
         let parsed = draft.resolved(calendar: calendar)
@@ -53,6 +55,9 @@ public struct Board: Codable, Equatable, Sendable {
             guard let index = notes.firstIndex(where: { $0.id == target && $0.active }) else { return nil }
             id = target
             let changed = notes[index].text != parsed.text
+            if changed || notes[index].schedule != parsed.schedule || notes[index].isMarked != draft.marked {
+                notes[index].example = nil
+            }
             notes[index].text = parsed.text
             if notes[index].original == nil, let source = draft.sourceText, source != parsed.text {
                 notes[index].original = source
@@ -76,8 +81,48 @@ public struct Board: Codable, Equatable, Sendable {
         return id
     }
 
-    public mutating func complete(_ id: UUID, at now: Date) {
+    /// A single transaction keeps the original identity, preserves other
+    /// drafts and inserts all new cards together in spoken order.
+    public mutating func saveSplit(_ draft: Draft, position: CGPoint, now: Date,
+                                   calendar: Calendar = .current) -> [UUID] {
+        let parts = draft.splitParts()
+        guard let first = parts.first, parts.allSatisfy({ !$0.text.isEmpty }) else { return [] }
+        var updated = self
+        guard let id = updated.save(first, position: position, now: now, calendar: calendar),
+              let index = updated.notes.firstIndex(where: { $0.id == id }) else { return [] }
+        let primary = updated.notes[index]
+        let group = primary.isFloating ? UUID() : primary.group ?? UUID()
+        if !primary.isFloating { updated.notes[index].group = group }
+        var children: [Note] = []
+        for piece in parts.dropFirst() {
+            let parsed = piece.resolved(calendar: calendar)
+            var note = Note(text: parsed.text, original: parsed.text == piece.text ? nil : piece.text,
+                            marked: true, schedule: parsed.schedule,
+                            position: primary.isFloating ? position : primary.position, now: now)
+            note.group = group
+            note.choices = parsed.choices
+            note.pendingReason = parsed.caution
+            children.append(note)
+        }
+        updated.notes.insert(contentsOf: children, at: index + 1)
+        updated.reveal(id)
+        self = updated
+        return [id] + children.map(\.id)
+    }
+
+    public mutating func complete(_ id: UUID, at now: Date, calendar: Calendar = .current) {
+        guard let index = notes.firstIndex(where: { $0.id == id && $0.active }) else { return }
+        let current = notes[index]
         close(id, as: .completed, at: now)
+        guard let plan = current.schedule.nextCycle(after: now, calendar: calendar) else { return }
+        var next = Note(text: current.text, original: current.original, marked: current.isMarked,
+                        schedule: plan, position: current.position, now: now)
+        next.group = current.group
+        next.isFloating = current.isFloating
+        notes[index].nextOccurrenceID = next.id
+        // Let the next item in a stack come forward after completion.
+        let last = notes.lastIndex { $0.groupKey == current.groupKey } ?? index
+        notes.insert(next, at: last + 1)
     }
 
     public mutating func archive(_ id: UUID, at now: Date) {
@@ -90,8 +135,24 @@ public struct Board: Codable, Equatable, Sendable {
         notes[i].closedAs = reason
     }
 
-    public mutating func restore(_ id: UUID) {
-        guard let i = notes.firstIndex(where: { $0.id == id && !$0.active }) else { return }
+    public mutating func restore(_ id: UUID, calendar: Calendar = .current) {
+        guard let old = note(id), !old.active else { return }
+        var ordinary = false
+        if let link = old.nextOccurrenceID {
+            // Undo a generated next occurrence only while it is still pristine.
+            // Older history never spawns a duplicate repeating series.
+            if let successor = notes.firstIndex(where: { $0.id == link && $0.active }),
+               let date = old.archivedAt, notes[successor].text == old.text,
+               notes[successor].schedule == old.schedule.nextCycle(after: date, calendar: calendar),
+               notes[successor].group == old.group, notes[successor].position == old.position,
+               notes[successor].isFloating == old.isFloating,
+               notes[successor].isMarked == old.isMarked, drafts[link.uuidString] == nil {
+                notes.remove(at: successor)
+            } else { ordinary = true }
+        }
+        guard let i = notes.firstIndex(where: { $0.id == id }) else { return }
+        notes[i].nextOccurrenceID = nil
+        if ordinary { notes[i].schedule.setRepeat(nil) }
         notes[i].archivedAt = nil
         notes[i].closedAs = nil
         followGroup(at: i)
@@ -101,6 +162,7 @@ public struct Board: Codable, Equatable, Sendable {
     public mutating func setSchedule(_ schedule: Schedule, for id: UUID) {
         guard let i = notes.firstIndex(where: { $0.id == id && $0.active }) else { return }
         let previous = notes[i].schedule
+        if previous != schedule { notes[i].example = nil }
         notes[i].schedule = schedule
         notes[i].choices = []
         notes[i].pendingReason = nil
@@ -111,8 +173,17 @@ public struct Board: Codable, Equatable, Sendable {
 
     public mutating func snooze(_ id: UUID, now: Date) {
         guard var time = note(id)?.schedule else { return }
+        let regular = time.regularReminder ?? time.reminder
         time.reminder = now.addingTimeInterval(600)
+        if time.repetition != nil { time.regularReminder = regular }
         setSchedule(time, for: id)
+    }
+
+    public mutating func advanceRepeats(at now: Date, calendar: Calendar = .current) {
+        for item in active where item.schedule.repetition != nil {
+            let current = item.schedule.currentCycle(on: now, calendar: calendar)
+            if current != item.schedule { setSchedule(current, for: item.id) }
+        }
     }
 
     public mutating func move(_ id: UUID, to point: CGPoint) {
@@ -163,6 +234,44 @@ public struct Board: Codable, Equatable, Sendable {
         guard let i = notes.firstIndex(where: { $0.id == id && $0.active }) else { return }
         notes[i].group = nil
         notes[i].position = point
+    }
+
+    public static let examples = [
+        "说一句，留在桌面上\n按住 ⌃⌥V 说「买牛奶，然后取快递」，可拆成两张。也能按 ⌃⌥N 打字，按 ⌘↩ 保存。",
+        "让便签准时提醒你\n试说「半小时后提醒我喝水」。点时钟可设每天、工作日或每周重复。只设截止会变色。",
+        "一叠便签，一次专注一件事\n拖住顶部点阵叠放，点下方纸条翻看。点月亮只看这一张，完成后可在菜单栏找回。"
+    ]
+
+    /// Sample cards are isolated from personal stacks. Reuse each slot on
+    /// reinstall and keep drafts intact, including an unsaved edit to a sample.
+    public mutating func showExamples(installation: String, at point: CGPoint, now: Date, force: Bool = false) {
+        guard force || exampleInstallation != installation else { return }
+        let group = UUID()
+        var pages: [Note] = []
+        for i in notes.indices where notes[i].example != nil && drafts[notes[i].id.uuidString] != nil {
+            notes[i].example = nil
+        }
+        for (index, text) in Self.examples.enumerated() {
+            let existing = notes.firstIndex { $0.example == index }
+            let id = existing.map { notes.remove(at: $0).id } ?? UUID()
+            var page = Note(id: id, text: text, position: point, now: now)
+            page.example = index
+            page.group = group
+            pages.append(page)
+        }
+        notes.append(contentsOf: pages)
+        exampleInstallation = installation
+    }
+
+    public mutating func hideExamples(at date: Date) {
+        for i in notes.indices where notes[i].active && notes[i].example != nil {
+            if drafts[notes[i].id.uuidString] != nil {
+                notes[i].example = nil
+            } else {
+                notes[i].archivedAt = date
+                notes[i].closedAs = .shelved
+            }
+        }
     }
 }
 
