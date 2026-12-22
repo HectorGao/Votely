@@ -74,8 +74,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startClock() {
         workspace.watchReminders()
-        tick = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.workspace.tick() }
+        tick = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let app = self?.workspace, app.needsSeconds || abs(app.now.timeIntervalSinceNow) >= 4.9 else { return }
+                app.tick()
+            }
         }
         if let tick { tick.tolerance = 0.12; RunLoop.main.add(tick, forMode: .common) }
     }

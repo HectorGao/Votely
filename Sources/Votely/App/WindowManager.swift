@@ -2,6 +2,21 @@ import AppKit
 import SwiftUI
 import VotelyCore
 
+/// Only the cards picked up during one continuous hold. A release is the
+/// single commit point. Returning to the start cancels even on a non-key panel.
+struct PaperPickup {
+    let source: UUID
+    let start: CGPoint
+    let home: CGRect
+    var collected: [UUID] = []
+    var returning = false
+
+    func nearStart(_ point: CGPoint) -> Bool {
+        hypot(point.x - start.x, point.y - start.y) < 26 ||
+            (!collected.isEmpty && home.insetBy(dx: 10, dy: 8).contains(point))
+    }
+}
+
 @MainActor
 final class WindowManager {
     let workspace: Workspace
@@ -11,8 +26,8 @@ final class WindowManager {
     private(set) var showingUpdater = false
     private var presentedReminder: Note?
     private var reminderCount = 0
-    private var flights: [NSWindow] = []
-    private var flightID = UUID()
+    private(set) var flights: [UUID: NSPanel] = [:]
+    private let menuTransition = DisplayTransition()
     private(set) var cards: [UUID: Panel] = [:]
     private var status: NSStatusItem?
     private var toastPanel: Panel?
@@ -21,6 +36,10 @@ final class WindowManager {
     private var previewID: UUID?
     private var hoverTimer: Task<Void,Never>?
     private var hovered: UUID?
+    private var shookLoose = false
+    private var gatherOnRelease = false
+    let motion = PaperMotion()
+    var reduceMotion: Bool { workspace.reduceMotion }
     static let desktop = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1)
 
     init(_ workspace: Workspace) {
@@ -88,10 +107,14 @@ final class WindowManager {
         }
     }
 
-    func refresh(turn: StackDirection? = nil) {
+    func refresh(turn: StackDirection? = nil, move: PaperMove? = nil) {
         refreshReminder()
+        let animate = reduceMotion ? nil : move
+        let previousTops = animate == nil ? [:] : cards.mapValues(\.top)
+        if animate != nil || turn != nil || workspace.desktopHidden || workspace.focusID != nil { motion.stop() }
         let items = workspace.desktop
         let ids = Set(items.map(\.id))
+        if let id = workspace.draggingID, !ids.contains(id) { cancelDrag(id) }
         var retiring = cards.filter { !ids.contains($0.key) }
         cards = cards.filter { ids.contains($0.key) }
         for item in items.reversed() {
@@ -110,11 +133,15 @@ final class WindowManager {
                 card = Panel("Votely 便签")
             }
             let peers = workspace.focusID == nil ? workspace.board.members(of: item).filter { $0.id != item.id } : []
+            if card.inTransit && item.id != workspace.draggingID && card.requestedTop != item.position {
+                motion.interrupt(card)
+            }
             card.stackKey = item.groupKey
             let inline = workspace.inlineEditor?.draft.target == item.id
             // Do not rebuild an active text view on a timer, permission change
             // or another card's update. This also preserves IME composition.
             if inline && card.editable && previous == nil {
+                card.showPaper(item, others: peers, motion: nil, workspace: workspace)
                 cards[item.id] = card
                 continue
             }
@@ -128,31 +155,41 @@ final class WindowManager {
                 card.escape = { [weak workspace] in workspace?.finishInline(cancel: true) }
                 card.lostFocus = { [weak workspace, weak card, weak local = workspace.inlineEditor] in
                     Task { @MainActor in
-                        guard let workspace, let local, workspace.inlineEditor === local, card?.isKeyWindow != true else { return }
+                        // A date field or a different app can take keyboard
+                        // focus mid-adjustment. That isn't a request to save
+                        // or collapse the clock. Text still saves on blur.
+                        guard let workspace, let local, !local.timing, workspace.inlineEditor === local,
+                              card?.isKeyWindow != true, card?.attachedSheet == nil,
+                              NSApp.keyWindow?.parent !== card else { return }
                         workspace.finishInline()
                     }
                 }
             } else if !peers.isEmpty {
                 card.turnPage = { [weak workspace, id = item.id] direction in
-                    guard let workspace, workspace.draggingID == nil else { return }
+                    guard let workspace, workspace.draggingID == nil, workspace.paperSize.resizingID == nil else { return }
                     workspace.cycle(id, direction: direction)
                 }
             }
             let motion: PageTurn?
             if let turn, let previous, let old = peers.first(where: { $0.id == previous }),
-               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+               !reduceMotion {
                 motion = PageTurn(from: old, direction: turn)
             } else { motion = nil }
-            let content = DesktopCard(workspace: workspace, note: item, others: peers, motion: motion)
             // A drag has a transient frame until the user releases the mouse.
-            if item.id != workspace.draggingID {
-                card.showContent(content, top: item.position)
+            if item.id != workspace.draggingID || move != nil {
+                card.showPaper(item, others: peers, motion: motion, workspace: workspace)
             }
-            card.level = level(for: item)
+            card.level = item.id == workspace.draggingID ? .floating : level(for: item)
             if !card.isVisible { card.orderFrontRegardless() }
             cards[item.id] = card
         }
-        for panel in retiring.values { panel.orderOut(nil) }
+        if let animate {
+            motion.play(animate, from: previousTops, cards: cards, retiring: retiring)
+        }
+        for panel in retiring.values where !motion.isGathering(panel) {
+            if panel.inTransit { motion.interrupt(panel) }
+            panel.orderOut(nil)
+        }
         updateStatus()
     }
 
@@ -186,57 +223,77 @@ final class WindowManager {
     // Only the little paper copies travel. The real panels keep their desktop
     // coordinates, hit targets and stack membership through a rapid reversal.
     func changeVisibility(hidden: Bool) {
-        let generation = UUID()
-        flightID = generation
-        for flight in flights { flight.orderOut(nil) }
+        motion.finish()
+        menuTransition.stop()
+        var previous = flights
         flights.removeAll()
         for panel in cards.values { panel.alphaValue = 1 }
         previewTimeout?.cancel()
         clearPreview()
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { refresh(); return }
+        guard !reduceMotion else {
+            for flight in previous.values { flight.orderOut(nil) }
+            refresh()
+            return
+        }
         let anchor = status?.button?.window?.frame
         let screen = NSScreen.main?.frame ?? .zero
-        let target = NSRect(x: (anchor?.midX ?? screen.midX) - 8,
-                            y: (anchor?.midY ?? screen.maxY - 12) - 5, width: 16, height: 10)
+        let center = CGPoint(x: anchor?.midX ?? screen.midX, y: anchor?.midY ?? screen.maxY - 12)
         if !hidden { refresh() }
-        var destinations: [NSRect] = []
-        for card in cards.values {
-            guard let body = card.contentView, let bitmap = body.bitmapImageRepForCachingDisplay(in: body.bounds) else { continue }
-            body.layoutSubtreeIfNeeded()
-            body.cacheDisplay(in: body.bounds, to: bitmap)
-            let image = NSImage(size: body.bounds.size)
-            image.addRepresentation(bitmap)
-            let proxy = NSPanel(contentRect: hidden ? card.frame : target,
+        var destinations: [(panel: NSPanel, from: CGRect, to: CGRect, opacity: CGFloat)] = []
+        for (id, card) in cards {
+            let scale = 14 / max(card.frame.width, card.frame.height)
+            let width = card.frame.width * scale, height = card.frame.height * scale
+            let target = CGRect(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height)
+            let proxy: NSPanel
+            if let traveling = previous.removeValue(forKey: id) {
+                // Retarget the in-flight panel instead of starting a second
+                // animation all the way back at the menu bar.
+                proxy = traveling
+            } else {
+                guard let body = card.contentView else { continue }
+                body.layoutSubtreeIfNeeded()
+                guard let bitmap = body.bitmapImageRepForCachingDisplay(in: body.bounds) else { continue }
+                body.cacheDisplay(in: body.bounds, to: bitmap)
+                let image = NSImage(size: body.bounds.size)
+                image.addRepresentation(bitmap)
+                proxy = NSPanel(contentRect: hidden ? card.frame : target,
                                 styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
-            proxy.isOpaque = false
-            proxy.isReleasedWhenClosed = false
-            proxy.backgroundColor = .clear
-            proxy.level = .statusBar
-            proxy.ignoresMouseEvents = true
-            proxy.hidesOnDeactivate = false
-            let view = NSImageView(frame: NSRect(origin: .zero, size: proxy.frame.size))
-            view.imageScaling = .scaleAxesIndependently
-            view.image = image
-            proxy.contentView = view
-            proxy.alphaValue = hidden ? 1 : 0
-            proxy.orderFrontRegardless()
-            destinations.append(hidden ? target : card.frame)
-            flights.append(proxy)
+                proxy.isOpaque = false
+                proxy.isReleasedWhenClosed = false
+                proxy.animationBehavior = .none
+                proxy.backgroundColor = .clear
+                proxy.level = .statusBar
+                proxy.ignoresMouseEvents = true
+                proxy.hidesOnDeactivate = false
+                let view = NSImageView(frame: NSRect(origin: .zero, size: proxy.frame.size))
+                view.imageScaling = .scaleProportionallyUpOrDown
+                view.image = image
+                proxy.contentView = view
+                proxy.alphaValue = hidden ? 1 : 0
+                proxy.orderFrontRegardless()
+            }
+            destinations.append((proxy, proxy.frame, hidden ? target : card.frame, proxy.alphaValue))
+            flights[id] = proxy
             if !hidden { card.alphaValue = 0 }
         }
+        for flight in previous.values { flight.orderOut(nil) }
         if hidden { refresh() }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.24
-            context.timingFunction = CAMediaTimingFunction(name: hidden ? .easeIn : .easeOut)
-            for (i, proxy) in flights.enumerated() {
-                proxy.animator().setFrame(destinations[i], display: true)
-                proxy.animator().alphaValue = hidden ? 0 : 1
+        guard !destinations.isEmpty else { return }
+        let display = status?.button?.window?.screen ?? destinations.first?.panel.screen ?? NSScreen.main
+        menuTransition.run(on: display, duration: 0.27) { [weak self] progress in
+            guard let self else { return }
+            let t = hidden ? progress * progress * (2 - progress) : PaperTravel.progress(progress)
+            for path in destinations {
+                func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * t }
+                let a = path.from, b = path.to
+                path.panel.setFrame(CGRect(x: mix(a.minX, b.minX), y: mix(a.minY, b.minY),
+                                           width: mix(a.width, b.width), height: mix(a.height, b.height)),
+                                    display: false)
+                path.panel.alphaValue = mix(path.opacity, hidden ? 0 : 1)
             }
-        } completionHandler: { [weak self] in
-            Task { @MainActor in
-                guard let self, self.flightID == generation else { return }
+            if progress == 1 {
                 for panel in self.cards.values { panel.alphaValue = 1 }
-                for flight in self.flights { flight.orderOut(nil) }
+                for flight in self.flights.values { flight.orderOut(nil) }
                 self.flights.removeAll()
             }
         }
@@ -289,9 +346,22 @@ final class WindowManager {
             if workspace.focusID == nil, let frame = cards[item.id]?.frame { return frame }
             let peers = workspace.board.members(of: item).filter { $0.id != item.id }
             let preview = NSHostingView(rootView: DesktopCard(workspace: workspace, note: item, others: peers))
-            return Placement.frame(top: item.position, size: preview.fittingSize, screens: NSScreen.screens.map(\.visibleFrame))
+            return Placement.frame(top: item.position, size: PaperScale.size(preview.fittingSize, at: workspace.paperSize.scale),
+                                   screens: NSScreen.screens.map(\.visibleFrame), preferAnchor: true)
         }
-        return Placement.freePoint(size: size, screen: screen.visibleFrame, occupied: occupied)
+        return Placement.freePoint(size: PaperScale.size(size, at: workspace.paperSize.scale),
+                                   screen: screen.visibleFrame, occupied: occupied)
+    }
+
+    func spreadPositions(_ pages: [Note]) -> [CGPoint] {
+        guard let first = pages.first, let host = cards[first.id],
+              let screen = host.screen ?? NSScreen.main else { return [] }
+        let sizes = pages.map { page in
+            let preview = NSHostingView(rootView: DesktopCard(workspace: workspace, note: page, others: []))
+            return PaperScale.size(preview.fittingSize, at: workspace.paperSize.scale)
+        }
+        let occupied = cards.values.filter { $0 !== host }.map(\.frame)
+        return Placement.spread(top: host.top, sizes: sizes, screen: screen.visibleFrame, occupied: occupied)
     }
 
     private func anchor(width: CGFloat) -> CGPoint {
@@ -376,42 +446,130 @@ final class WindowManager {
         toastPanel = nil
     }
 
+    func armPickup(_ id: UUID, at point: CGPoint) -> Bool {
+        guard workspace.draggingID == nil, workspace.focusID == nil, workspace.inlineEditor == nil,
+              workspace.paperSize.resizingID == nil, !workspace.desktopHidden,
+              workspace.board.note(id)?.isFloating == false, let panel = cards[id], panel.isVisible,
+              workspace.board.visible.contains(where: { $0.id != id && !$0.isFloating && cards[$0.id] != nil })
+        else { return false }
+        beginDrag(id)
+        workspace.pickup = PaperPickup(source: id, start: point, home: panel.frame)
+        return true
+    }
+
+    private func beginDrag(_ id: UUID) {
+        guard workspace.draggingID == nil, let card = cards[id] else { return }
+        workspace.draggingID = id
+        motion.interrupt(card)
+        card.inTransit = true
+        card.level = .floating
+        card.orderFrontRegardless()
+    }
+
     private func dropTarget(_ id: UUID, location: CGPoint) -> UUID? {
-        guard workspace.board.note(id)?.isFloating == false else { return nil }
-        return workspace.board.visible.first { note in
-            note.id != id && !note.isFloating &&
-                cards[note.id]?.frame.insetBy(dx: 20, dy: 14).contains(location) == true
+        guard workspace.board.note(id)?.isFloating == false, workspace.focusID == nil else { return nil }
+        let eligible = workspace.board.visible.filter { note in
+            note.id != id && !note.isFloating && workspace.pickup?.collected.contains(note.id) != true &&
+                workspace.inlineEditor?.draft.target != note.id &&
+                cards[note.id]?.frame.insetBy(dx: 18, dy: 12).contains(location) == true
+        }
+        guard eligible.count > 1 else { return eligible.first?.id }
+        // Overlapping cards should select the one the user can actually see.
+        let windows = NSApp.orderedWindows
+        return eligible.min {
+            let a = cards[$0.id].flatMap { windows.firstIndex(of: $0) } ?? Int.max
+            let b = cards[$1.id].flatMap { windows.firstIndex(of: $0) } ?? Int.max
+            return a < b
         }?.id
     }
 
-    func drag(_ id: UUID, at point: CGPoint) {
-        if workspace.draggingID == nil {
-            workspace.draggingID = id
-            cards[id]?.level = .floating
-            cards[id]?.orderFrontRegardless()
+    func drag(_ id: UUID, at point: CGPoint, shook: Bool) {
+        beginDrag(id)
+        guard workspace.draggingID == id, !shookLoose, !gatherOnRelease else { return }
+        if shook, workspace.focusID == nil, workspace.pickup?.collected.isEmpty != false {
+            hoverTimer?.cancel()
+            hovered = nil
+            workspace.stackTarget = nil
+            if workspace.board.looseSheets(for: id).count > 1 {
+                workspace.pickup = nil
+                // The mouse-up still needs its original NSView.
+                gatherOnRelease = true
+                return
+            } else if let item = workspace.board.note(id), workspace.board.members(of: item).count > 1 {
+                workspace.pickup = nil
+                shookLoose = workspace.spread(id)
+                return
+            }
         }
-        let candidate = dropTarget(id, location: point)
+        if let pickup = workspace.pickup {
+            let returning = pickup.nearStart(point) && !pickup.collected.isEmpty
+            if pickup.returning != returning { workspace.pickup?.returning = returning }
+        }
+        let candidate = workspace.pickup?.nearStart(point) == true ? nil : dropTarget(id, location: point)
         guard candidate != hovered else { return }
         hovered = candidate
         workspace.stackTarget = nil
         hoverTimer?.cancel()
         guard let candidate else { return }
+        let collecting = workspace.pickup?.source == id
+        if collecting { workspace.stackTarget = candidate }
         hoverTimer = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(460))
-            guard !Task.isCancelled, self?.hovered == candidate else { return }
-            self?.workspace.stackTarget = candidate
+            do { try await Task.sleep(for: .milliseconds(collecting ? 380 : 460)) } catch { return }
+            guard let self, self.hovered == candidate, self.workspace.draggingID == id,
+                  self.cards[candidate]?.isVisible == true else { return }
+            if collecting {
+                guard self.workspace.pickup?.source == id else { return }
+                self.workspace.pickup?.collected.append(candidate)
+                self.workspace.stackTarget = nil
+                self.hovered = nil
+            } else {
+                self.workspace.stackTarget = candidate
+            }
+        }
+    }
+
+    private func clearDrag(_ id: UUID) {
+        hoverTimer?.cancel()
+        hoverTimer = nil
+        hovered = nil
+        workspace.stackTarget = nil
+        workspace.pickup = nil
+        workspace.draggingID = nil
+        shookLoose = false
+        gatherOnRelease = false
+        cards[id]?.inTransit = false
+        if let item = workspace.board.note(id) { cards[id]?.level = level(for: item) }
+    }
+
+    func cancelDrag(_ id: UUID) {
+        guard workspace.draggingID == id else { return }
+        let settle = workspace.pickup != nil && !workspace.desktopHidden && !reduceMotion && !motion.active
+        clearDrag(id)
+        guard let card = cards[id], let top = card.requestedTop else { return }
+        let from = card.top
+        card.resize(card.frame.size, at: top)
+        if settle && from != card.top {
+            motion.play(.gather(front: id, sheets: [id]), from: [id: from], cards: cards, retiring: [:])
         }
     }
 
     func drop(_ id: UUID, at point: CGPoint) {
-        hoverTimer?.cancel()
-        let target = workspace.stackTarget
-        workspace.stackTarget = nil
-        hovered = nil
-        workspace.draggingID = nil
+        guard workspace.draggingID == id else { return }
+        let pickup = workspace.pickup
+        let target = workspace.stackTarget.flatMap { dropTarget(id, location: point) == $0 ? $0 : nil }
+        let gather = gatherOnRelease
+        let spread = shookLoose
+        if pickup?.nearStart(point) == true { cancelDrag(id); return }
+        clearDrag(id)
         guard let card = cards[id] else { return }
-        if let item = workspace.board.note(id) { card.level = level(for: item) }
-        if let target, dropTarget(id, location: point) == target {
+        if gather {
+            workspace.gather(id)
+        } else if let pickup, !pickup.collected.isEmpty || target != nil {
+            let targets = pickup.collected + [target].compactMap { $0 }
+            let landing = targets.last.flatMap { cards[$0] }
+            let top = landing.flatMap { $0.frame.contains(point) ? $0.top : nil } ?? card.top
+            workspace.collect(id, targets: targets, at: top)
+        } else if !spread, let target {
             workspace.stack(id, onto: target)
         } else {
             card.resize(card.frame.size, at: card.top)

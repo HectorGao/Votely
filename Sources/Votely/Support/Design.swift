@@ -196,26 +196,62 @@ extension View {
     }
 }
 
-struct PageNumber: View {
-    let number: Int
+/// A time bar starts at the same edge of every exposed sheet. The two
+/// engraved marks indicate one hour and one day. A fixed stop remains when
+/// the last sliver runs out, so an expired reminder cannot look untimed.
+struct TimeRail: View {
+    let fraction: Double
     let urgency: Schedule.Urgency
     var compact = false
-    // Untimed pages use quiet index inks. Only scheduled notes get a
-    // matching time stripe, and orange and red always mean time pressure.
-    private var ink: Color {
-        guard urgency == .none else { return Ink.tone(urgency) }
-        switch (number - 1) % 3 {
-        case 0: return Ink.pair(0x38645B, 0x9CC8BA)
-        case 1: return Ink.pair(0x635878, 0xC7BBDA)
-        default: return Ink.muted
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Fill: Shape {
+        var fraction: Double
+        var animatableData: Double {
+            get { fraction }
+            set { fraction = newValue }
+        }
+        func path(in rect: CGRect) -> Path {
+            var fill = rect
+            fill.size.width = max(rect.height, rect.width * fraction)
+            return Capsule().path(in: fill)
         }
     }
+
     var body: some View {
-        Text(String(format: "%02d", number))
-            .font(.system(size: compact ? 11.5 : 12, weight: .bold, design: .monospaced))
-            .foregroundStyle(Ink.paper)
-            .frame(minWidth: compact ? 23 : 26, minHeight: compact ? 19 : 21)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(ink))
-            .accessibilityLabel("第 \(number) 张")
+        let ink = Ink.tone(urgency)
+        let thickness: CGFloat = compact ? 2.5 : 3
+        GeometryReader { bounds in
+            let width = bounds.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(Ink.text.opacity(0.095)).frame(height: thickness)
+                if urgency == .expired {
+                    Circle().fill(ink).frame(width: 6, height: 6)
+                } else {
+                    Fill(fraction: fraction).fill(ink)
+                        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: fraction)
+                        .frame(height: thickness)
+                }
+                ForEach([3600.0, 86400.0], id: \.self) { time in
+                    Rectangle().fill(Ink.paper.opacity(0.9)).frame(width: 1, height: thickness)
+                        .offset(x: width * Countdown.fraction(remaining: time))
+                }
+            }.frame(height: bounds.size.height)
+        }
+        .frame(height: 6).clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    func countdownEdge(_ note: Note, now: Date, exposed: Bool = false) -> some View {
+        overlay(alignment: .top) {
+            if let value = Countdown(note: note, at: now) {
+                TimeRail(fraction: value.fraction, urgency: note.edgeSignal(at: now), compact: exposed)
+                    .padding(.horizontal, exposed ? 13 : 16)
+                    .padding(.top, exposed ? 23 : 1)
+            }
+        }
     }
 }

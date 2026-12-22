@@ -3,12 +3,12 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 MODE="${1:-run}"
 case "$MODE" in
-    run|--build-checks|--verify|--debug|--logs|--telemetry|--build|--smoke|--check-stack|--check-controls|--check-minute) ;;
-    *) echo "usage: $0 [--build|--build-checks|--verify|--smoke|--check-stack|--check-controls|--check-minute|--debug|--logs|--telemetry]" >&2; exit 2 ;;
+    run|--build-checks|--verify|--debug|--logs|--telemetry|--build|--smoke|--check-stack|--check-paper|--check-controls|--check-minute) ;;
+    *) echo "usage: $0 [--build|--build-checks|--verify|--smoke|--check-stack|--check-paper|--check-controls|--check-minute|--debug|--logs|--telemetry]" >&2; exit 2 ;;
 esac
 CONFIG="${CONFIGURATION:-debug}"
 APP="$PWD/dist/Votely.app"
-if [[ $MODE == --build-checks || $MODE == --smoke || $MODE == --check-stack || $MODE == --check-controls || $MODE == --check-minute ]]; then
+if [[ $MODE == --build-checks || $MODE == --smoke || $MODE == --check-stack || $MODE == --check-paper || $MODE == --check-controls || $MODE == --check-minute ]]; then
     CONFIG=debug
     APP="$PWD/.build/Checks/Votely.app"
 fi
@@ -35,7 +35,7 @@ SPARKLE=".build/artifacts/sparkle/Sparkle"
 /bin/cp "$SPARKLE/LICENSE" "$CONTENTS/Resources/Sparkle-LICENSE"
 /usr/bin/install -m 755 "$BUILD/Votely" "$BIN"
 /bin/cp Resources/Info.plist "$CONTENTS/Info.plist"
-if [[ $MODE == --build-checks || $MODE == --smoke || $MODE == --check-stack || $MODE == --check-controls || $MODE == --check-minute ]]; then
+if [[ $MODE == --build-checks || $MODE == --smoke || $MODE == --check-stack || $MODE == --check-paper || $MODE == --check-controls || $MODE == --check-minute ]]; then
     /usr/bin/plutil -replace CFBundleIdentifier -string io.github.HectorGao.Votely.Checks "$CONTENTS/Info.plist"
 fi
 if [[ ! -e .build/Votely.icns || script/make_icon.swift -nt .build/Votely.icns ]]; then
@@ -50,16 +50,18 @@ echo "$APP"
 case "$MODE" in
     --build|--build-checks) exit 0 ;;
     --debug) exec /usr/bin/lldb -- "$BIN" ;;
-    --smoke|--check-stack|--check-controls|--check-minute)
+    --smoke|--check-stack|--check-paper|--check-controls|--check-minute)
         QA="$(mktemp -d "${TMPDIR:-/tmp}/VotelyCheck.XXXXXX")"
         echo "Checks: $QA"
         if [[ $MODE == --smoke ]] && /usr/bin/say -v '?' | grep '^Tingting ' >/dev/null; then
             /usr/bin/say -v Tingting -o "$QA/voice.aiff" '明天下午四点半提醒我，五点前把评审稿发给林老师。'
             /usr/bin/say -v Tingting -o "$QA/after.aiff" '给花浇水，半个小时之后提醒我。'
+            /usr/bin/say -v Tingting -o "$QA/week.aiff" '一周后提醒我整理照片。'
             /usr/bin/say -v Tingting -o "$QA/before.aiff" '明天下午五点之前提醒我。'
             /usr/bin/say -v Tingting -o "$QA/meeting.aiff" '明天下午三点开会，提前半个小时提醒我。'
             /usr/bin/say -v Tingting -o "$QA/repeat.aiff" '每周五下午四点提醒我写周报。'
             /usr/bin/say -v Tingting -o "$QA/split.aiff" '买牛奶，然后取快递，最后写周报。'
+            /usr/bin/say -v Tingting -o "$QA/example.aiff" '去买牛奶，然后取快递。'
         fi
         if [[ $MODE == --check-minute ]] && /usr/bin/say -v '?' | grep '^Tingting ' >/dev/null; then
             /usr/bin/say -v Tingting -o "$QA/minute.aiff" '一分钟后提醒我喝水。'

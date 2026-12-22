@@ -122,7 +122,10 @@ public struct Board: Codable, Equatable, Sendable {
               let index = updated.notes.firstIndex(where: { $0.id == id }) else { return [] }
         let primary = updated.notes[index]
         let group = primary.isFloating ? UUID() : primary.group ?? UUID()
-        if !primary.isFloating { updated.notes[index].group = group }
+        if !primary.isFloating {
+            updated.notes[index].group = group
+            updated.notes[index].spreadID = nil
+        }
         var children: [Note] = []
         for piece in parts.dropFirst() {
             let parsed = piece.resolved(calendar: calendar)
@@ -231,6 +234,10 @@ public struct Board: Codable, Equatable, Sendable {
         let separate = members(of: notes[i]).count > 1
         notes[i].isFloating.toggle()
         if notes[i].isFloating {
+            if notes[i].spreadID != nil {
+                notes[i].spreadID = nil
+                notes[i].stackOrder = nil
+            }
             if separate { notes[i].position = separatePosition }
         } else {
             followGroup(at: i)
@@ -251,30 +258,80 @@ public struct Board: Codable, Equatable, Sendable {
               from.active, to.active, !from.isFloating, !to.isFloating,
               from.groupKey != to.groupKey else { return }
         let group = to.group ?? UUID()
-        for i in notes.indices {
-            let item = notes[i]
-            if item.groupKey == from.groupKey || item.groupKey == to.groupKey {
-                notes[i].group = group
-                notes[i].position = to.position
-            } else if item.group == from.group, from.group != nil {
-                notes[i].group = group
-            }
+        // A sheet lands on top of the destination. Unrelated menu slots and
+        // the reading order within each half stay intact, even after turns.
+        let pages = members(of: from) + members(of: to)
+        let keys = Set(pages.map(\.id))
+        let slots = notes.indices.filter { keys.contains(notes[$0].id) }
+        for (offset, i) in slots.enumerated() {
+            notes[i] = pages[offset]
+            notes[i].group = group
+            notes[i].position = to.position
+            notes[i].spreadID = nil
         }
-        reveal(source)
+        if let former = from.group {
+            for i in notes.indices where notes[i].group == former { notes[i].group = group }
+        }
         numberStack(group)
+    }
+
+    /// Validate the whole pickup first. A stale or re-pinned target should
+    /// never cause a partial drop.
+    public mutating func collect(_ source: UUID, targets: [UUID], at point: CGPoint) {
+        guard !targets.isEmpty, let first = note(source), !first.isFloating, first.active else { return }
+        var groups = Set([first.groupKey])
+        for id in targets {
+            guard let item = note(id), item.active, !item.isFloating,
+                  groups.insert(item.groupKey).inserted else { return }
+        }
+        for id in targets { join(source, onto: id) }
+        move(source, to: point)
+    }
+
+    /// Array slots retain the front sheet and current reading order. Keep
+    /// stackOrder separately so a turn before shaking doesn't renumber pages.
+    public mutating func spread(_ id: UUID, positions: [CGPoint]) {
+        guard let front = note(id), front.active, !front.isFloating, let group = front.group else { return }
+        let slots = notes.indices.filter { notes[$0].active && notes[$0].groupKey == group }
+        guard slots.count > 1, slots.count == positions.count, notes[slots[0]].id == id else { return }
+        if slots.contains(where: { notes[$0].stackOrder == nil }) { numberStack(group) }
+        for (offset, i) in slots.enumerated() {
+            notes[i].group = nil
+            notes[i].spreadID = group
+            notes[i].position = positions[offset]
+        }
+    }
+
+    public func looseSheets(for id: UUID) -> [Note] {
+        guard let item = note(id), item.active, let key = item.spreadID else { return [] }
+        return active.filter { $0.spreadID == key && $0.group == nil && !$0.isFloating }
+    }
+
+    public mutating func gather(_ id: UUID) {
+        let loose = looseSheets(for: id)
+        guard loose.count > 1, let anchor = loose.first(where: { $0.id == id }),
+              let former = anchor.spreadID else { return }
+        let group = active.contains { $0.group == former && !$0.isFloating } ? UUID() : former
+        let ids = Set(loose.map(\.id))
+        for i in notes.indices where ids.contains(notes[i].id) {
+            notes[i].group = group
+            notes[i].spreadID = nil
+            notes[i].position = anchor.position
+        }
     }
 
     public mutating func detach(_ id: UUID, to point: CGPoint) {
         guard let i = notes.firstIndex(where: { $0.id == id && $0.active }) else { return }
         notes[i].group = nil
+        notes[i].spreadID = nil
         notes[i].stackOrder = nil
         notes[i].position = point
     }
 
     public static let examples = [
-        "说一句，留在桌面上\n按住 ⌃⌥V 说「去买牛奶，然后取快递」，可拆成两张。也能按 ⌃⌥N 打字，按 ⌘↩ 保存。",
+        "说一句，留在桌面上\n按住 ⌃⌥V 说「去买牛奶，然后取快递」，可拆成两张。⌃⌥N 打字。拖右下角统一调大小。",
         "让便签准时提醒你\n试说「一分钟后提醒我喝水」。点时钟可设每天、工作日或每周重复。只设截止会变色。",
-        "一叠便签，一次专注一件事\n拖顶部点阵叠放，滚动翻页。双击正文直接改。点月亮专注，菜单栏可收起全部。"
+        "摇散，再按你的顺序叠好\n滚动翻页。按住正文快速来回摇动可散开。长按片刻，再拖到其他便签上，停一下就能逐张带走。"
     ]
 
     /// Sample cards are isolated from personal stacks. Reuse each slot on

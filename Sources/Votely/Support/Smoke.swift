@@ -133,7 +133,7 @@ import UserNotifications
                 throw Failure(description: "expected one stack and one other card")
             }
             try check(card.level == .floating && another.level == .floating, "all visible panels float by default")
-            try await snap(card, "timed-stack")
+            try await snap(card, "timed-stack", delay: 460)
             try await snap(another, "due")
             app.appearance = "dark"
             try await snap(card, "timed-stack-dark")
@@ -276,6 +276,23 @@ import UserNotifications
                       "1分钟后提醒我喝水 → one card and a real 60 second reminder")
             let other = try create("等待下一次会议")
             app.stack(other, onto: item.id)
+            try await Task.sleep(for: .milliseconds(430))
+            guard let page = windows.cards[other] else { throw Failure(description: "minute stack") }
+            try await click(page, x: 288, top: 26)
+            guard let local = app.inlineEditor, local.timing else { throw Failure(description: "minute clock") }
+            let earlier = Date().addingTimeInterval(5)
+            local.setReminder(earlier)
+            try key(page, code: 36, text: "\r", flags: .command)
+            let initial = app.now
+            try await Task.sleep(for: .seconds(2.4))
+            try check(app.now > initial && app.now < earlier && app.needsSeconds && !windows.reminderPanel.isVisible,
+                      "last-minute seconds run on a real clock before the first alarm")
+            while !windows.reminderPanel.isVisible && Date() < earlier.addingTimeInterval(2) {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            try check(windows.reminderPanel.isVisible && Date() >= earlier &&
+                      app.board.remindersDue(at: Date()).map(\.id) == [other], "alarm saved on the sheet fires independently")
+            app.acknowledge(other, fire: earlier)
             app.setFocus(other)
             app.setDesktopHidden(true)
             try check(windows.cards.isEmpty && !windows.reminderPanel.isVisible, "no early reminder while hidden")
@@ -357,7 +374,7 @@ import UserNotifications
             } else { throw Failure(description: "drag source or target missing") }
             app.stack(first, onto: second)
             try check(windows.cards.count == 2, "three-note stack and separate note")
-            try await snap(windows.cards[first], "stack")
+            try await snap(windows.cards[first], "stack", delay: 460)
             app.showList()
             try await snap(windows.hub, "library")
             app.appearance = "dark"
@@ -550,6 +567,17 @@ import UserNotifications
                     }
                     try check(timed.text == "给花浇水" && abs(alert.timeIntervalSince(started) - 1800) < 2,
                               "spoken note then half an hour sets reminder and cleans title")
+                    let week = try await VoiceSession.replay(folder.appendingPathComponent("week.aiff"))
+                    log += "Synthetic speech: \(week)\n"
+                    app.compose()
+                    let nextWeek = Calendar.current.date(byAdding: .day, value: 7, to: Date())!
+                    app.voice.onResult?(week, true)
+                    guard let photo = app.board.active.first, let reminder = photo.schedule.reminder else {
+                        throw Failure(description: "spoken week did not schedule")
+                    }
+                    try check(abs(reminder.timeIntervalSince(nextWeek)) < 2 && photo.schedule.repetition == nil &&
+                              photo.text.contains("照片") && photo.edgeSignal(at: Date()) == .distant,
+                              "one spoken week produces one distant reminder, not a weekly series")
                     let before = try await VoiceSession.replay(folder.appendingPathComponent("before.aiff"))
                     log += "Synthetic speech: \(before)\n"
                     app.compose()
@@ -603,6 +631,13 @@ import UserNotifications
                     try await snap(windows.hub, "spoken-split")
                     app.editor.cancelSplit()
                     try check(app.editor.draft.text == split && app.editor.draft.splitRows == nil, "cancel split restores exact transcript")
+                    app.discard()
+                    let example = try await VoiceSession.replay(folder.appendingPathComponent("example.aiff"))
+                    log += "Synthetic speech: \(example)\n"
+                    app.compose()
+                    app.voice.onResult?(example, true)
+                    try check(example.contains("买牛奶") && app.editor.draft.splitRows?.count == 2 &&
+                              app.board.active.count == countBefore, "the exact onboarding phrase gives two editable tasks")
                     app.discard()
                 } catch VoiceIssue.model { log += "SKIP  zh-CN model unavailable\n" }
             } else { log += "SKIP  Tingting voice unavailable\n" }
@@ -717,6 +752,10 @@ import UserNotifications
                 try await checkControls()
             case "--check-minute":
                 try await checkRealMinute()
+            case "--check-paper":
+                let suite = PaperChecks(app: app, windows: windows, folder: folder)
+                defer { log += suite.report }
+                try await suite.run(create: create, snap: snap, click: click, key: key, drag: drag)
             case "--check-stack":
                 _ = try create("保留这张已有的便签")
                 try await checkExampleStack()

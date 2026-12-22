@@ -84,7 +84,7 @@ struct SettingsView: View {
                     .font(.system(size: 12)).padding(.leading, 10)
             }.padding(.top, 48).padding(.bottom, 21).padding(.horizontal, 12)
                 .frame(width: 169).background(Ink.surface)
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: selected == .general ? 14 : 18) {
                 Text(selected.rawValue).font(.system(size: 21, weight: .semibold))
                 switch selected {
                 case .general: general
@@ -117,6 +117,19 @@ struct SettingsView: View {
                 Text("炭黑").tag("dark")
             }.pickerStyle(.segmented).labelsHidden().frame(width: 270)
         }
+        HStack(spacing: 10) {
+            Text("便签大小")
+            Spacer()
+            Slider(value: Binding(get: { workspace.paperSize.scale },
+                                  set: { workspace.paperSize.set(($0 * 100).rounded() / 100) }),
+                   in: PaperScale.range) { Text("全部便签大小") }
+                .labelsHidden().controlSize(.small).frame(width: 164)
+                .accessibilityValue("\(workspace.paperSize.percent)%")
+            Text("\(workspace.paperSize.percent)%").monospacedDigit().frame(width: 42, alignment: .trailing)
+            Button("重置") { workspace.paperSize.reset(reduceMotion: workspace.reduceMotion) }
+                .buttonStyle(KeyStyle(compact: true)).disabled(workspace.paperSize.percent == 100)
+        }
+        hint("拖动任意便签右下角可一起调节，双击恢复 100%。")
         Rule()
         SettingSwitch(title: "显示桌面便签", detail: "收起到菜单栏后，提醒和快捷键仍然有效。", value:
             Binding(get: { !workspace.desktopHidden }, set: { workspace.setDesktopHidden(!$0) }))
@@ -156,7 +169,7 @@ struct SettingsView: View {
         }
         Rule()
         VStack(alignment: .leading, spacing: 11) {
-            Text("时间色阶").fontWeight(.medium)
+            Text("时间刻度").fontWeight(.medium)
             let levels: [Schedule.Urgency] = [.none, .distant, .today, .soon, .expired]
             let labels = ["无时间", "24 小时外", "24 小时内", "最后 1 小时", "已到时间"]
             HStack(spacing: 7) {
@@ -178,7 +191,7 @@ struct SettingsView: View {
                     }
                 }
             }
-            hint("颜色随时间靠近而变化。只设截止时间时，便签会变色，不发提醒。")
+            hint("纸边的线越短，剩余时间越少。两道刻度代表 1 小时和 1 天。只设截止时间不会弹出提醒。")
         }
     }
 
@@ -191,6 +204,8 @@ struct SettingsView: View {
             Rule()
             hotkey("直接修改纸面", "双击正文")
             hotkey("上下翻页", "滚轮或双指滑动")
+            hotkey("摇散或按原序叠回", "按住顶部点阵快速来回摇动")
+            hotkey("连续叠放", "长按后拖动，在每张上稍停")
             hotkey("显示或收起全部便签", "⌥ 点菜单栏图标")
         }
         if let warning = workspace.shortcutNotice { hint(warning) }

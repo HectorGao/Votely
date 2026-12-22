@@ -87,6 +87,8 @@ public struct Note: Codable, Identifiable, Equatable, Sendable {
     public var isFloating = false
     public var group: UUID?
     public var stackOrder: Int?
+    /// A loose sheet remembers its former stack until deliberately regrouped.
+    public var spreadID: UUID?
     public var acknowledgedReminder: Date?
     /// An edited example becomes a regular, user-owned note.
     public var example: Int?

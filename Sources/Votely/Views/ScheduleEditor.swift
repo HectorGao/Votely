@@ -4,6 +4,7 @@ import VotelyCore
 struct ScheduleEditor: View {
     let editor: Editor
     let now: Date
+    var onPaper = false
     private var plan: Schedule { editor.schedule }
     private var future: Date {
         let next = now.addingTimeInterval(600)
@@ -33,7 +34,7 @@ struct ScheduleEditor: View {
                 editor.setReminder($0 ? future : nil)
             }), date: Binding(get: { plan.reminder ?? future }, set: { editor.setReminder($0) }))
             if plan.reminder != nil {
-                HStack(spacing: 18) {
+                HStack(spacing: onPaper ? 8 : 18) {
                     Label("重复", systemImage: "repeat").foregroundStyle(Ink.muted)
                     Picker("重复提醒", selection: Binding<RepeatRule?>(
                         get: { plan.repetition }, set: { editor.setRepeat($0, now: now) })) {
@@ -41,7 +42,7 @@ struct ScheduleEditor: View {
                         ForEach(RepeatRule.allCases, id: \.self) { rule in
                             Text(rule.name).tag(Optional(rule))
                         }
-                    }.labelsHidden().pickerStyle(.segmented)
+                    }.labelsHidden().pickerStyle(.segmented).controlSize(onPaper ? .small : .regular)
                 }
             }
             timeRow("最晚完成", symbol: "flag", isOn: Binding(get: { plan.deadline != nil }, set: {
@@ -59,6 +60,7 @@ struct ScheduleEditor: View {
             }
             HStack(spacing: 6) {
                 Button("10 分钟后") { editor.setReminder(Date().addingTimeInterval(600)) }
+                    .help("从现在起 10 分钟后提醒")
                 if let deadline = plan.deadline, !plan.allDay {
                     if deadline.timeIntervalSince(now) > 900 {
                         Button("提前 15 分钟") { editor.setReminder(deadline.addingTimeInterval(-900)) }
@@ -66,14 +68,20 @@ struct ScheduleEditor: View {
                     if deadline > now {
                         Button("到点提醒") { editor.setReminder(deadline) }
                     }
+                } else if onPaper {
+                    Button("1 天后") { editor.setReminder(Calendar.current.date(byAdding: .day, value: 1, to: Date())) }
+                    Button("1 周后") { editor.setReminder(Calendar.current.date(byAdding: .day, value: 7, to: Date())) }
                 }
-                Spacer()
-                Button("取消") { editor.cancelTiming() }.buttonStyle(KeyStyle(kind: .quiet, compact: true))
+                Spacer(minLength: 0)
+                if !onPaper {
+                    Button("取消") { editor.cancelTiming() }.buttonStyle(KeyStyle(kind: .quiet, compact: true))
+                }
             }
             .buttonStyle(KeyStyle(compact: true))
             Text(note).font(.system(size: 12)).foregroundStyle(Ink.muted)
                 .fixedSize(horizontal: false, vertical: true)
-        }.padding(.vertical, 3)
+        }
+        .padding(.vertical, 3)
     }
 
     private func timeRow(_ text: String, symbol: String, isOn: Binding<Bool>,
@@ -86,6 +94,7 @@ struct ScheduleEditor: View {
             if isOn.wrappedValue {
                 DatePicker(text, selection: date, displayedComponents: allDay ? [.date] : [.date, .hourAndMinute])
                     .labelsHidden().datePickerStyle(.field).fixedSize()
+                    .controlSize(onPaper ? .small : .regular)
                     .environment(\.locale, Locale(identifier: "zh_CN@hours=h23"))
             } else {
                 Button("设置时间") { isOn.wrappedValue = true }.buttonStyle(.plain)

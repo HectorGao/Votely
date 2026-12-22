@@ -99,7 +99,7 @@ public enum MandarinTime {
     private static let alert = "(?:提醒(?:一下)?我?(?:一下)?|通知我|叫我)"
     private static let limit = "(?:最晚(?:在)?|截至|截止(?:到)?|不晚于)"
     private static let count = "\(digit){1,3}"
-    private static let duration = "(?:(?:\(count)(?:\\.5)?\\s*个?\\s*半?|半个?)\\s*(?:小时|钟头)(?:\\s*(?:半|\(count)\\s*分钟?))?|\(count)\\s*(?:分钟?|刻钟|天))"
+    private static let duration = "(?:(?:\(count)(?:\\.5)?\\s*个?\\s*半?|半个?)\\s*(?:小时|钟头)(?:\\s*(?:半|\(count)\\s*分钟?))?|\(count)\\s*(?:分钟?|刻钟|天|(?:个\\s*)?(?:周|星期|礼拜)))"
     private static let advance = try! NSRegularExpression(
         pattern: "(?:请)?(?:提前|(?:在)?(?:截止(?:时间)?|到期)(?:之)?前)\\s*(\(duration))\\s*[,，]?\\s*\(alert)[。，,.！!\\s]*$")
     private static let expression: NSRegularExpression = {
@@ -260,8 +260,16 @@ public enum MandarinTime {
             }
             let date: Date
             if !part(2).isEmpty || !part(3).isEmpty {
-                guard let minutes = durationMinutes(part(2) + part(3)) else { return uncertain("请确认时间") }
-                date = now.addingTimeInterval(Double(minutes * 60))
+                let words = part(2) + part(3)
+                guard let minutes = durationMinutes(words) else { return uncertain("请确认时间") }
+                // Days and weeks keep local wall time, just like the clock's
+                // quick actions, including across daylight-saving changes.
+                if ["天", "周", "星期", "礼拜"].contains(where: words.hasSuffix) {
+                    guard let future = calendar.date(byAdding: .day, value: minutes / 1440, to: now) else {
+                        return uncertain("请确认日期")
+                    }
+                    date = future
+                } else { date = now.addingTimeInterval(Double(minutes * 60)) }
             } else {
                 let dayText = part(4)
                 var period = part(5)
@@ -367,9 +375,14 @@ public enum MandarinTime {
             guard let extra, extra < 60 else { return nil }
             minutes = whole * 60 + (half ? 30 : 0) + extra
         } else {
-            guard let valueUnit = ["分钟", "刻钟", "天", "分"].first(where: value.hasSuffix),
+            guard let valueUnit = ["分钟", "刻钟", "天", "分", "周", "星期", "礼拜"].first(where: value.hasSuffix),
                   let count = number(String(value.dropLast(valueUnit.count))) else { return nil }
-            minutes = count * (valueUnit == "天" ? 1440 : valueUnit == "刻钟" ? 15 : 1)
+            switch valueUnit {
+            case "周", "星期", "礼拜": minutes = count * 7 * 1440
+            case "天": minutes = count * 1440
+            case "刻钟": minutes = count * 15
+            default: minutes = count
+            }
         }
         return minutes > 0 ? minutes : nil
     }

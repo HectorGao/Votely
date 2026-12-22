@@ -16,6 +16,8 @@ final class Workspace {
     var shortcutNotice: String?
     var stackTarget: UUID?
     var draggingID: UUID?
+    var pickup: PaperPickup?
+    let paperSize: PaperSizing
     private(set) var focusID: UUID?
     private(set) var inlineEditor: Editor?
     @ObservationIgnored private var beforeInline: Draft?
@@ -55,6 +57,16 @@ final class Workspace {
     let voice = VoiceSession()
     let file: BoardFile
     let testing: Bool
+    #if DEBUG
+    var testReducedMotion = false
+    #endif
+
+    var reduceMotion: Bool {
+        #if DEBUG
+        if testing && testReducedMotion { return true }
+        #endif
+        return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
 
     @ObservationIgnored weak var windows: WindowManager?
     @ObservationIgnored var alerts: Alerts?
@@ -67,6 +79,7 @@ final class Workspace {
         self.file = file
         self.testing = testing
         let prefs = UserDefaults.standard
+        paperSize = PaperSizing(defaults: testing ? nil : prefs)
         desktopHidden = !testing && prefs.bool(forKey: "desktopHidden")
         alwaysOnTop = testing || (prefs.object(forKey: "alwaysOnTop") as? Bool ?? true)
         reminderCards = testing || (prefs.object(forKey: "reminderCards") as? Bool ?? true)
@@ -141,7 +154,8 @@ final class Workspace {
         guard runningClock else { return }
         alarmWake?.cancel()
         let reference = Date()
-        guard let target = board.active.compactMap(\.schedule.reminder).filter({ $0 > reference }).min()
+        guard let target = board.active.flatMap({ [$0.schedule.reminder, $0.schedule.deadline] })
+            .compactMap({ $0 }).filter({ $0 > reference }).min()
         else { return }
         alarmWake = Task { @MainActor [weak self] in
             do {
@@ -152,6 +166,16 @@ final class Workspace {
             self?.tick()
             self?.windows?.refreshReminder()
             self?.armNextAlarm()
+        }
+    }
+
+    /// Only count seconds while a visible sheet is in its final minute.
+    var needsSeconds: Bool {
+        guard !desktopHidden else { return false }
+        return board.active.contains { item in
+            if let focusID, item.id != focusID { return false }
+            guard let value = Countdown(note: item, at: now) else { return false }
+            return value.seconds > 0 && value.seconds < 66
         }
     }
 
@@ -185,7 +209,8 @@ final class Workspace {
     }
 
     @discardableResult
-    private func commit(_ candidate: Board, ask: Bool = false, turn: StackDirection? = nil) -> Bool {
+    private func commit(_ candidate: Board, ask: Bool = false, turn: StackDirection? = nil,
+                        move: PaperMove? = nil) -> Bool {
         guard !readError else { return false }
         do {
             try file.write(candidate)
@@ -199,11 +224,9 @@ final class Workspace {
             dirty = false
             storageNotice = nil
             let after = board.active.compactMap(Reminder.init).sorted { $0.id < $1.id }
-            if before != after || ask {
-                armNextAlarm()
-                alerts?.reconcile(board: board, ask: ask)
-            }
-            if notesChanged { windows?.refresh(turn: turn) }
+            if notesChanged || ask { armNextAlarm() }
+            if before != after || ask { alerts?.reconcile(board: board, ask: ask) }
+            if notesChanged { windows?.refresh(turn: turn, move: move) }
             return true
         } catch {
             storageNotice = "保存失败，原文件未覆盖。请检查磁盘和文件夹权限。"
@@ -297,18 +320,31 @@ final class Workspace {
         if next != board, commit(next) { alerts?.reconcile(board: board, ask: false) }
     }
 
-    func editInPlace(_ id: UUID) {
-        guard voice.phase == .ready, !readError, let note = board.note(id), note.active,
-              inlineEditor?.draft.target != id, finishInline() else { return }
+    func editInPlace(_ id: UUID, timing: Bool = false) {
+        guard voice.phase == .ready, !readError, draggingID == nil, paperSize.resizingID == nil,
+              inlineEditor?.draft.target != id, finishInline(),
+              let note = board.note(id), note.active else { return }
         let base = Draft(note: note)
         let saved = board.drafts[base.key]
-        if saved?.splitRows != nil { compose(id); return }
+        if !timing && saved?.splitRows != nil { compose(id); return }
         windows?.closeHub()
-        if !desktop.contains(where: { $0.id == id }) { reveal(id, preview: false) }
-        let local = Editor(saved ?? base)
+        if !desktop.contains(where: { $0.id == id }) {
+            if desktopHidden { setDesktopHidden(false) }
+            if focusID != nil { setFocus(id) }
+            var next = board
+            next.reveal(id)
+            if next != board, !commit(next) { return }
+        }
+        // A clock edits only the saved schedule. Never commit an unrelated
+        // text draft, re-parse its words or disturb an unfinished split.
+        let local = Editor(timing ? base : saved ?? base)
         beforeInline = saved
-        local.changed = { [weak self, weak local] value in
-            if self?.inlineEditor === local { self?.cache(value) }
+        if timing {
+            local.beginTiming()
+        } else {
+            local.changed = { [weak self, weak local] value in
+                if self?.inlineEditor === local { self?.cache(value) }
+            }
         }
         inlineEditor = local
         windows?.refresh()
@@ -326,7 +362,15 @@ final class Workspace {
         guard let local = inlineEditor, let id = local.draft.target else { return true }
         var next = board
         var ask = false
-        if cancel {
+        if local.timing {
+            guard let old = board.note(id), old.active else { return false }
+            if !cancel, local.schedule != old.schedule {
+                guard local.validate(now: Date(), previous: old.schedule) else { return false }
+                next.setSchedule(local.schedule, for: id)
+                ask = local.schedule.reminder != nil && (local.schedule.reminder != old.schedule.reminder
+                    || local.schedule.repetition != old.schedule.repetition)
+            }
+        } else if cancel {
             next.drafts[local.draft.key] = beforeInline
         } else {
             let date = Date()
@@ -340,14 +384,15 @@ final class Workspace {
             guard next.save(draft, now: date) == id else { return false }
             ask = draft.customSchedule?.reminder != nil && draft.customSchedule?.reminder != old.schedule.reminder
         }
-        guard commit(next, ask: ask) else { return false }
+        if next != board || dirty, !commit(next, ask: ask) { return false }
         clearInline()
         windows?.refresh()
         return true
     }
 
     var canRestartForUpdate: Bool {
-        voice.phase == .ready && inlineEditor == nil && draggingID == nil && !dirty && !readError &&
+        voice.phase == .ready && inlineEditor == nil && draggingID == nil && paperSize.resizingID == nil &&
+            !dirty && !readError &&
             !waitingForPreview &&
             windows?.hub.isVisible != true && windows?.reminderPanel.isVisible != true &&
             windows?.settingsWindow?.isVisible != true && !board.active.contains {
@@ -498,7 +543,7 @@ final class Workspace {
     }
 
     func choose(_ choice: TimeChoice, for id: UUID) {
-        guard choice.time > Date() else { compose(id, timing: true); return }
+        guard choice.time > Date() else { editInPlace(id, timing: true); return }
         var next = board
         next.setSchedule(choice.schedule, for: id)
         if commit(next, ask: choice.isReminder) { syncEditorTime(id) }
@@ -542,9 +587,48 @@ final class Workspace {
     }
 
     func stack(_ from: UUID, onto to: UUID) {
+        guard finishInline() else { return }
         var next = board
         next.join(from, onto: to)
-        _ = commit(next)
+        if next != board { _ = commit(next, move: .gather(front: from, sheets: [from, to])) }
+    }
+
+    /// Show prospective pages without writing anything while a hand is down.
+    func pickupPages(for source: UUID) -> [Note] {
+        guard let pickup, pickup.source == source, !pickup.returning else { return [] }
+        let ids = pickup.collected + [stackTarget].compactMap { $0 }
+        return ids.compactMap(board.note).flatMap { board.members(of: $0) }
+    }
+
+    func collect(_ from: UUID, targets: [UUID], at point: CGPoint) {
+        guard finishInline() else { windows?.refresh(); return }
+        var next = board
+        next.collect(from, targets: targets, at: point)
+        guard next != board else { windows?.refresh(); return }
+        _ = commit(next, move: .gather(front: from, sheets: [from] + targets))
+    }
+
+    @discardableResult
+    func spread(_ id: UUID) -> Bool {
+        guard focusID == nil, !desktopHidden, finishInline(), let windows,
+              let note = board.note(id), !note.isFloating else { return false }
+        let pages = board.members(of: note)
+        guard pages.count > 1, pages.first?.id == id else { return false }
+        var next = board
+        next.spread(id, positions: windows.spreadPositions(pages))
+        return next != board && commit(next, move: .spread(front: id, sheets: pages.map(\.id)))
+    }
+
+    func gather(_ id: UUID) {
+        guard focusID == nil, !desktopHidden, finishInline() else { return }
+        let pages = board.looseSheets(for: id)
+        guard pages.count > 1, let first = pages.first else { return }
+        var next = board
+        if let anchor = windows?.cards[id]?.top { next.move(id, to: anchor) }
+        next.gather(id)
+        if next != board {
+            _ = commit(next, move: .gather(front: first.id, sheets: pages.map(\.id)))
+        }
     }
 
     func detach(_ id: UUID) {

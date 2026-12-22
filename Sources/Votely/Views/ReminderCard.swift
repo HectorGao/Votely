@@ -94,7 +94,7 @@ struct InlinePaper: View {
             }
             .padding(.horizontal, 18).padding(.vertical, 16).frame(width: DesktopCard.width)
         }
-        .paperEdge(note.edgeSignal(at: workspace.now))
+        .countdownEdge(note, now: workspace.now)
         .onAppear { hasFocus = true }
     }
 }
