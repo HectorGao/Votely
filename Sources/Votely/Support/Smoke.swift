@@ -13,11 +13,14 @@ import UserNotifications
     static func run(_ app: Workspace, windows: WindowManager, folder: URL) async {
         let path = folder.appendingPathComponent("result.txt")
         var log = ""
+        var locked: Bool {
+            (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
+        }
         func check(_ test: Bool, _ label: String) throws {
             if !test { throw Failure(description: label) }
             log += "OK  " + label + "\n"
         }
-        func snap(_ panel: Panel?, _ name: String, delay: Int = 155) async throws {
+        func snap(_ panel: NSWindow?, _ name: String, delay: Int = 155) async throws {
             try await Task.sleep(for: .milliseconds(delay))
             guard let panel, panel.isVisible, let content = panel.contentView else {
                 throw Failure(description: "No window: " + name)
@@ -25,7 +28,7 @@ import UserNotifications
             content.layoutSubtreeIfNeeded()
             panel.displayIfNeeded()
             let size = content.bounds
-            try check(size.width >= 300 && size.width < 500 && size.height > 100 && size.height < 750,
+            try check(size.width >= 300 && size.width < 660 && size.height > 100 && size.height < 750,
                       "\(name): \(size.width) × \(size.height) pt")
             guard let image = content.bitmapImageRepForCachingDisplay(in: size) else {
                 throw Failure(description: "No bitmap: " + name)
@@ -44,17 +47,26 @@ import UserNotifications
             }
             return first.id
         }
-        func click(_ window: NSWindow, x: CGFloat, top: CGFloat) async throws {
+        func click(_ window: NSWindow, x: CGFloat, top: CGFloat, count: Int = 1) async throws {
             let location = CGPoint(x: x, y: window.frame.height - top)
+            for press in 1...count {
             for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 guard let event = NSEvent.mouseEvent(with: kind, location: location,
                     modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 1, clickCount: 1, pressure: kind == .leftMouseDown ? 1 : 0) else {
+                    context: nil, eventNumber: 1, clickCount: press, pressure: kind == .leftMouseDown ? 1 : 0) else {
                     throw Failure(description: "cannot create test click")
                 }
                 NSApp.postEvent(event, atStart: false)
             }
+            }
             try await Task.sleep(for: .milliseconds(200))
+        }
+        func key(_ panel: Panel, code: UInt16, text: String, flags: NSEvent.ModifierFlags = []) throws {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)
+            else { throw Failure(description: "cannot create test key") }
+            panel.sendEvent(event)
         }
         func wheel(_ panel: Panel, _ amount: Int32, withCommand: Bool = false) throws {
             guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
@@ -70,7 +82,7 @@ import UserNotifications
         // encoding off the animation's critical path.
         func turn(_ panel: Panel, _ amount: Int32, _ label: String) async throws {
             try wheel(panel, amount)
-            guard ProcessInfo.processInfo.environment["VOTELY_CHECK_STACK"] == "1",
+            guard ProcessInfo.processInfo.environment["VOTELY_CHECK_MODE"] == "--check-stack",
                   let view = panel.contentView else { return }
             let start = ProcessInfo.processInfo.systemUptime
             var frames: [NSBitmapImageRep] = []
@@ -108,6 +120,180 @@ import UserNotifications
             try await Task.sleep(for: .milliseconds(140))
         }
 
+        func checkControls() async throws {
+            let now = Date()
+            let first = try create("准备设计评审\n核对演示顺序，带上转接头。", Schedule(deadline: now.addingTimeInterval(2700)))
+            let second = try create("核对合同\n请小林确认交付日期。", Schedule(deadline: now.addingTimeInterval(6 * 3600)))
+            let third = try create("给花浇水", Schedule(reminder: now.addingTimeInterval(2 * 86400)))
+            let fourth = try create("交稿", Schedule(deadline: now.addingTimeInterval(-60)))
+            app.stack(second, onto: third)
+            app.stack(first, onto: second)
+            app.tick(now)
+            guard let card = windows.cards[first], let another = windows.cards[fourth] else {
+                throw Failure(description: "expected one stack and one other card")
+            }
+            try check(card.level == .floating && another.level == .floating, "all visible panels float by default")
+            try await snap(card, "timed-stack")
+            try await snap(another, "due")
+            app.appearance = "dark"
+            try await snap(card, "timed-stack-dark")
+            app.appearance = "light"
+            app.showList()
+            try await snap(windows.hub, "controls")
+            let before = app.board
+            try await click(windows.hub, x: 78, top: 73)
+            try check(app.desktopHidden && windows.cards.isEmpty && app.board == before, "menu bar hides without archiving")
+            try await snap(windows.hub, "hidden")
+            try await click(windows.hub, x: 78, top: 73)
+            try await Task.sleep(for: .milliseconds(220))
+            try check(!app.desktopHidden && windows.cards.count == 2 && windows.cards.values.allSatisfy { $0.alphaValue == 1 } &&
+                      app.board == before, "menu bar restores placement, opacity and reading order")
+            try await click(windows.hub, x: 230, top: 73)
+            try check(!app.alwaysOnTop && windows.cards.values.allSatisfy { $0.level == WindowManager.desktop },
+                      "menu turns global pinning off")
+            app.toggleFloat(fourth)
+            app.alwaysOnTop = true
+            app.alwaysOnTop = false
+            try check(windows.cards[fourth]?.level == .floating && windows.cards[first]?.level == WindowManager.desktop,
+                      "manual pin remains independent of global setting")
+            app.alwaysOnTop = true
+            app.updateService = UpdateService(workspace: app)
+            try await click(windows.hub, x: 350, top: 73)
+            try check(windows.settingsWindow?.isVisible == true && !windows.hub.isVisible, "menu opens a dedicated settings window")
+            try await snap(windows.settingsWindow, "settings")
+            windows.showSettings(.reminders)
+            try await snap(windows.settingsWindow, "settings-time")
+            let prior = app.board
+            guard let settings = windows.settingsWindow else { throw Failure(description: "missing settings window") }
+            try await click(settings, x: 246, top: 168)
+            try check(app.waitingForPreview && !windows.reminderPanel.isVisible, "test reminder waits three seconds")
+            try await Task.sleep(for: .milliseconds(3100))
+            try check(app.reminderPreview != nil && windows.reminderPanel.isVisible, "settings shows a standalone test reminder")
+            try await snap(windows.reminderPanel, "preview")
+            try await click(windows.reminderPanel, x: 305, top: windows.reminderPanel.frame.height - 30)
+            try check(!windows.reminderPanel.isVisible && app.reminderPreview == nil && app.board == prior,
+                      "test reminder never alters the board")
+            app.appearance = "dark"
+            try await snap(windows.settingsWindow, "settings-time-dark")
+            app.appearance = "light"
+            windows.showSettings(.shortcuts)
+            try await snap(windows.settingsWindow, "shortcuts")
+            windows.showSettings(.updates)
+            try await snap(windows.settingsWindow, "updates")
+            windows.settingsWindow?.orderOut(nil)
+            guard let live = windows.cards[first] else { throw Failure(description: "lost stack") }
+            try await click(live, x: 86, top: 70)
+            try check(app.inlineEditor == nil && !windows.hub.isVisible, "single click does not open a panel")
+            try await click(live, x: 86, top: 70, count: 2)
+            try check(app.inlineEditor?.draft.target == first && !windows.hub.isVisible && live.turnPage == nil,
+                      "double click edits the card in place")
+            try await snap(live, "inline")
+            let old = app.board.note(first)
+            guard let edit = app.inlineEditor else { throw Failure(description: "inline editor") }
+            guard let input = live.firstResponder as? NSTextView else {
+                throw Failure(description: "inline text field did not receive focus")
+            }
+            if locked { log += "SKIP  inline window key ownership while the macOS session is locked\n" }
+            else { try check(live.isKeyWindow, "inline card holds keyboard focus") }
+            input.selectAll(nil)
+            input.setMarkedText("lin", selectedRange: NSRange(location: 3, length: 0), replacementRange: input.selectedRange())
+            app.tick(now.addingTimeInterval(2), reconcile: true)
+            try check(input.hasMarkedText() && app.inlineEditor === edit, "refresh preserves Chinese marked text")
+            input.insertText("临时修改", replacementRange: input.markedRange())
+            try await Task.sleep(for: .milliseconds(65))
+            try check(edit.draft.text == "临时修改", "text input reaches the card editor")
+            app.tick(now.addingTimeInterval(5), reconcile: true)
+            try check(app.inlineEditor === edit && live === windows.cards[first], "clock refresh preserves the editor")
+            try key(live, code: 53, text: "\u{1b}")
+            try check(app.board.note(first) == old && app.inlineEditor == nil && app.board.drafts.isEmpty, "escape reverts inline changes")
+            try await Task.sleep(for: .milliseconds(120))
+            try await click(live, x: 256, top: 26)
+            guard let active = app.inlineEditor else { throw Failure(description: "pencil opens inline") }
+            active.type("修改后的评审安排\n明天再核对一遍。")
+            try key(live, code: 36, text: "\r", flags: .command)
+            let changed = app.board.note(first)
+            try check(changed?.text == "修改后的评审安排\n明天再核对一遍。" && changed?.schedule == old?.schedule &&
+                      changed?.group == old?.group && changed?.position == old?.position &&
+                      app.inlineEditor == nil && !windows.hub.isVisible, "inline save keeps alarm, stack and position")
+            try check(try app.file.read() == app.board, "inline save round trip")
+            app.setDesktopHidden(true)
+            app.setDesktopHidden(false)
+            app.setDesktopHidden(true)
+            app.setDesktopHidden(false)
+            try await Task.sleep(for: .milliseconds(420))
+            try check(windows.cards.count == 2 && windows.cards.values.allSatisfy { $0.alphaValue == 1 && $0.isVisible },
+                      "rapid hide and restore leaves no invisible panels")
+            let plain = try create("喝水")
+            guard let panel = windows.cards[plain] else { throw Failure(description: "untimed card") }
+            try await click(panel, x: 88, top: 67, count: 2)
+            guard let writer = app.inlineEditor else { throw Failure(description: "double-click plain card") }
+            writer.type("1分钟后提醒我喝水")
+            try await snap(panel, "inline-minute")
+            let savedAt = Date()
+            try key(panel, code: 36, text: "\r", flags: .command)
+            guard let water = app.board.note(plain), let fire = water.schedule.reminder else {
+                throw Failure(description: "missing new reminder after editing on the desktop")
+            }
+            try check(water.text == "喝水" && abs(fire.timeIntervalSince(savedAt) - 60) < 1 && !app.canRestartForUpdate,
+                      "inline reminder starts at save; imminent alarm blocks restart")
+            app.previewReminderCard()
+            app.tick(fire)
+            try check(windows.reminderPanel.isVisible && !app.waitingForPreview &&
+                      app.reminderPreview == nil, "real alarm takes priority over preview")
+            try await snap(windows.reminderPanel, "before-snooze")
+            try await click(windows.reminderPanel, x: windows.reminderPanel.frame.width - 116, top: windows.reminderPanel.frame.height - 30)
+            let deferred = app.board.note(plain)?.schedule.reminder
+            try check(!windows.reminderPanel.isVisible && abs((deferred?.timeIntervalSinceNow ?? 0) - 600) < 2,
+                      "10 minute snooze replaces the displayed reminder")
+            app.complete(plain)
+            app.tick(now.addingTimeInterval(2 * 86400 + 2))
+            try check(windows.reminderPanel.isVisible, "a buried reminder breaks through")
+            app.reminderCards = false
+            try check(!windows.reminderPanel.isVisible, "system-only option closes the in-app prompt")
+            app.reminderCards = true
+            try await click(windows.reminderPanel, x: 305, top: windows.reminderPanel.frame.height-30)
+            try check(!windows.reminderPanel.isVisible && app.board.note(third)?.isCompleted == true,
+                      "complete directly from reminder")
+        }
+
+        func checkRealMinute() async throws {
+            let audio = folder.appendingPathComponent("minute.aiff")
+            let speech: String
+            if FileManager.default.fileExists(atPath: audio.path) {
+                speech = try await VoiceSession.replay(audio)
+                log += "Synthetic speech: \(speech)\n"
+            } else {
+                speech = "1分钟后提醒我喝水"
+                log += "SKIP  Tingting voice unavailable; using a text transcript.\n"
+            }
+            app.compose()
+            let start = Date()
+            app.voice.onResult?(speech, true)
+            guard let item = app.board.active.first, let fire = item.schedule.reminder else {
+                throw Failure(description: "one-minute utterance did not produce a reminder")
+            }
+            try check(item.text == "喝水" && abs(fire.timeIntervalSince(start) - 60) < 1,
+                      "1分钟后提醒我喝水 → one card and a real 60 second reminder")
+            let other = try create("等待下一次会议")
+            app.stack(other, onto: item.id)
+            app.setFocus(other)
+            app.setDesktopHidden(true)
+            try check(windows.cards.isEmpty && !windows.reminderPanel.isVisible, "no early reminder while hidden")
+            while !windows.reminderPanel.isVisible && Date() < fire.addingTimeInterval(4) {
+                try await Task.sleep(for: .milliseconds(80))
+            }
+            let elapsed = Date().timeIntervalSince(start)
+            try check(windows.reminderPanel.isVisible && Date() >= fire && elapsed < 63,
+                      "real timer opened a non-activating reminder after \(String(format: "%.2f", elapsed)) seconds")
+            try check(windows.cards.isEmpty && app.desktopHidden && app.focusID == other, "reminder respects hidden focus")
+            try await snap(windows.reminderPanel, "minute")
+            try await click(windows.reminderPanel, x: 53, top: windows.reminderPanel.frame.height - 30)
+            try check(!windows.reminderPanel.isVisible && app.board.note(item.id)?.active == true,
+                      "acknowledge hides the alert and keeps the task")
+            let saved = try app.file.read()
+            try check(saved.remindersDue(at: Date()).isEmpty, "dismissal persisted for this occurrence")
+        }
+
         func checkDesktop() async throws {
             let hotkeys = Shortcuts()
             let conflicts = hotkeys.register()
@@ -118,7 +304,8 @@ import UserNotifications
             windows.hub.makeKeyAndOrderFront(nil)
             try await Task.sleep(for: .milliseconds(220))
             let responder = windows.hub.firstResponder
-            try check(windows.hub.isKeyWindow, "panel owns keyboard focus")
+            if locked { log += "SKIP  menu panel key ownership while the macOS session is locked\n" }
+            else { try check(windows.hub.isKeyWindow, "panel owns keyboard focus") }
             try check(responder is NSTextView, "editor receives keyboard focus on opening")
             try await click(windows.hub, x: 68, top: windows.hub.frame.height - 32)
             try check(app.editor.timing, "click clock button")
@@ -145,7 +332,9 @@ import UserNotifications
             let third = try create("做一张城市声音地图\n从轮渡靠岸的声音开始。")
             let fourth = try create("核对采样计划", Schedule(deadline: reference.addingTimeInterval(120000)))
             try check(windows.cards.count == 4, "four distinct desktop windows")
-            try check(windows.cards.values.allSatisfy { $0.level == WindowManager.desktop }, "default below normal windows")
+            try check(app.alwaysOnTop && windows.cards.values.allSatisfy { $0.level == .floating }, "all cards float by default")
+            app.alwaysOnTop = false
+            try check(windows.cards.values.allSatisfy { $0.level == WindowManager.desktop }, "global off returns to desktop")
             try await snap(windows.cards[third], "idea")
             try await snap(windows.cards[first], "task")
             app.compose(first)
@@ -290,7 +479,8 @@ import UserNotifications
                                              windowNumber: windows.hub.windowNumber, context: nil,
                                              characters: "n", charactersIgnoringModifiers: "n",
                                              isARepeat: false, keyCode: Shortcuts.Key.type.code)!
-            NSApp.postEvent(captureKey, atStart: false)
+            if locked { windows.hub.sendEvent(captureKey) }
+            else { NSApp.postEvent(captureKey, atStart: false) }
             try await Task.sleep(for: .milliseconds(160))
             try check(app.page == .compose && windows.hub.firstResponder is NSTextView, "capture shortcut from focused list")
             app.hide()
@@ -315,7 +505,8 @@ import UserNotifications
                                        context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
                                        isARepeat: false, keyCode: 36)!
             log += "Key context: active=\(NSApp.isActive), key=\(windows.hub.isKeyWindow), target=\(key.window === windows.hub), marked=\(textView.hasMarkedText())\n"
-            NSApp.postEvent(key, atStart: false)
+            if locked { windows.hub.sendEvent(key) }
+            else { NSApp.postEvent(key, atStart: false) }
             try await Task.sleep(for: .milliseconds(180))
             log += "Key result: issue=\(app.editor.issue ?? "-") open=\(windows.hub.isVisible) length=\(app.editor.draft.text.count)\n"
             guard let saved = app.board.active.first, saved.text == "会后给小林回电话",
@@ -521,12 +712,18 @@ import UserNotifications
             let noticesBefore = await center.notificationSettings().authorizationStatus
             let requestsBefore = await center.pendingNotificationRequests().count
             try check(app.file.url.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL, "temporary data location")
-            if ProcessInfo.processInfo.environment["VOTELY_CHECK_STACK"] == "1" {
+            switch ProcessInfo.processInfo.environment["VOTELY_CHECK_MODE"] {
+            case "--check-controls":
+                try await checkControls()
+            case "--check-minute":
+                try await checkRealMinute()
+            case "--check-stack":
                 _ = try create("保留这张已有的便签")
-            } else {
+                try await checkExampleStack()
+            default:
                 try await checkDesktop()
+                try await checkExampleStack()
             }
-            try await checkExampleStack()
             try check(AVCaptureDevice.authorizationStatus(for: .audio) == micBefore, "no microphone prompt")
             let notificationsAfter = await center.notificationSettings().authorizationStatus
             let requestsAfter = await center.pendingNotificationRequests().count

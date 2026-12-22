@@ -23,11 +23,40 @@ public struct Board: Codable, Equatable, Sendable {
         active.filter { $0.groupKey == note.groupKey }
     }
 
+    public func remindersDue(at date: Date) -> [Note] {
+        notes.filter { $0.needsPrompt(at: date) }.sorted {
+            ($0.schedule.reminder ?? .distantFuture) < ($1.schedule.reminder ?? .distantFuture)
+        }
+    }
+
+    public mutating func acknowledge(_ id: UUID, fire: Date) {
+        guard let i = notes.firstIndex(where: { $0.id == id && $0.active && $0.schedule.reminder == fire }) else { return }
+        notes[i].acknowledgedReminder = fire
+    }
+
+    /// A page keeps its number as the reading order rotates. On older boards
+    /// take the first visible order as the baseline, then persist it on turn.
+    public func pageNumbers(for item: Note) -> [UUID: Int] {
+        let pages = members(of: item)
+        let ordered = pages.allSatisfy({ $0.stackOrder != nil })
+            ? pages.sorted { ($0.stackOrder ?? 0) < ($1.stackOrder ?? 0) } : pages
+        return Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($0.element.id, $0.offset + 1) })
+    }
+
+    private mutating func numberStack(_ key: UUID) {
+        var number = 0
+        for i in notes.indices where notes[i].active && notes[i].groupKey == key {
+            number += 1
+            notes[i].stackOrder = number
+        }
+    }
+
     /// The array order is the explicit reading order. Clock ticks never reorder a stack.
     public mutating func reveal(_ id: UUID) {
         guard let item = note(id), item.active else { return }
         let slots = notes.indices.filter { notes[$0].active && notes[$0].groupKey == item.groupKey }
         guard let offset = slots.firstIndex(where: { notes[$0].id == id }), offset != 0 else { return }
+        if slots.contains(where: { notes[$0].stackOrder == nil }) { numberStack(item.groupKey) }
         // Rotate this stack's slots in place. Selecting a title must not reverse
         // the next two pages or move other stacks in the menu bar list.
         let pages = slots.map { notes[$0] }
@@ -63,6 +92,7 @@ public struct Board: Codable, Equatable, Sendable {
                 notes[index].original = source
             }
             notes[index].isMarked = draft.marked
+            if notes[index].schedule.reminder != parsed.schedule.reminder { notes[index].acknowledgedReminder = nil }
             notes[index].schedule = parsed.schedule
             if notes[index].pendingReason == nil || parsed.schedule.anchor != nil || changed {
                 notes[index].choices = parsed.choices
@@ -106,6 +136,7 @@ public struct Board: Codable, Equatable, Sendable {
         }
         updated.notes.insert(contentsOf: children, at: index + 1)
         updated.reveal(id)
+        updated.numberStack(group)
         self = updated
         return [id] + children.map(\.id)
     }
@@ -118,6 +149,7 @@ public struct Board: Codable, Equatable, Sendable {
         var next = Note(text: current.text, original: current.original, marked: current.isMarked,
                         schedule: plan, position: current.position, now: now)
         next.group = current.group
+        next.stackOrder = current.stackOrder
         next.isFloating = current.isFloating
         notes[index].nextOccurrenceID = next.id
         // Let the next item in a stack come forward after completion.
@@ -163,6 +195,7 @@ public struct Board: Codable, Equatable, Sendable {
         guard let i = notes.firstIndex(where: { $0.id == id && $0.active }) else { return }
         let previous = notes[i].schedule
         if previous != schedule { notes[i].example = nil }
+        if previous.reminder != schedule.reminder { notes[i].acknowledgedReminder = nil }
         notes[i].schedule = schedule
         notes[i].choices = []
         notes[i].pendingReason = nil
@@ -228,18 +261,20 @@ public struct Board: Codable, Equatable, Sendable {
             }
         }
         reveal(source)
+        numberStack(group)
     }
 
     public mutating func detach(_ id: UUID, to point: CGPoint) {
         guard let i = notes.firstIndex(where: { $0.id == id && $0.active }) else { return }
         notes[i].group = nil
+        notes[i].stackOrder = nil
         notes[i].position = point
     }
 
     public static let examples = [
-        "说一句，留在桌面上\n按住 ⌃⌥V 说「买牛奶，然后取快递」，可拆成两张。也能按 ⌃⌥N 打字，按 ⌘↩ 保存。",
-        "让便签准时提醒你\n试说「半小时后提醒我喝水」。点时钟可设每天、工作日或每周重复。只设截止会变色。",
-        "一叠便签，一次专注一件事\n拖住顶部点阵叠放，点下方纸条翻看。点月亮只看这一张，完成后可在菜单栏找回。"
+        "说一句，留在桌面上\n按住 ⌃⌥V 说「去买牛奶，然后取快递」，可拆成两张。也能按 ⌃⌥N 打字，按 ⌘↩ 保存。",
+        "让便签准时提醒你\n试说「一分钟后提醒我喝水」。点时钟可设每天、工作日或每周重复。只设截止会变色。",
+        "一叠便签，一次专注一件事\n拖顶部点阵叠放，滚动翻页。双击正文直接改。点月亮专注，菜单栏可收起全部。"
     ]
 
     /// Sample cards are isolated from personal stacks. Reuse each slot on
@@ -256,6 +291,7 @@ public struct Board: Codable, Equatable, Sendable {
             let id = existing.map { notes.remove(at: $0).id } ?? UUID()
             var page = Note(id: id, text: text, position: point, now: now)
             page.example = index
+            page.stackOrder = index + 1
             page.group = group
             pages.append(page)
         }

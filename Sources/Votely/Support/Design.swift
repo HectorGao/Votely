@@ -72,6 +72,9 @@ enum Stamp {
         let boundary = date.addingTimeInterval(Double(minutes) * 60)
         return "比\(name(boundary, now: now, today: true)) 提前 \(minutes) 分钟"
     }
+    static func edge(_ note: Note, now: Date) -> String {
+        note.showsReminderOnEdge(at: now) ? reminder(note.schedule, now: now) : deadline(note.schedule, now: now)
+    }
     static func primary(_ plan: Schedule, now: Date) -> String {
         plan.deadline == nil ? reminder(plan, now: now) : deadline(plan, now: now)
     }
@@ -176,5 +179,43 @@ struct Grip: View {
                 }
             }
         }.frame(width: 18, height: 6).accessibilityHidden(true)
+    }
+}
+
+extension View {
+    func paperEdge(_ level: Schedule.Urgency, below: Bool = false) -> some View {
+        overlay(alignment: below ? .bottom : .top) {
+            if level != .none {
+                Capsule().fill(Ink.tone(level))
+                    .frame(height: below ? 3 : 4)
+                    .padding(.horizontal, 14)
+                    .padding(below ? .bottom : .top, 1)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+struct PageNumber: View {
+    let number: Int
+    let urgency: Schedule.Urgency
+    var compact = false
+    // Untimed pages use quiet index inks. Only scheduled notes get a
+    // matching time stripe, and orange and red always mean time pressure.
+    private var ink: Color {
+        guard urgency == .none else { return Ink.tone(urgency) }
+        switch (number - 1) % 3 {
+        case 0: return Ink.pair(0x38645B, 0x9CC8BA)
+        case 1: return Ink.pair(0x635878, 0xC7BBDA)
+        default: return Ink.muted
+        }
+    }
+    var body: some View {
+        Text(String(format: "%02d", number))
+            .font(.system(size: compact ? 11.5 : 12, weight: .bold, design: .monospaced))
+            .foregroundStyle(Ink.paper)
+            .frame(minWidth: compact ? 23 : 26, minHeight: compact ? 19 : 21)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(ink))
+            .accessibilityLabel("第 \(number) 张")
     }
 }

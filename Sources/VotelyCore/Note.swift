@@ -43,6 +43,16 @@ public struct Schedule: Equatable, Codable, Sendable {
         }
     }
 
+    /// The ink next to the deadline is always about the deadline. The edge
+    /// also signals a nearer alarm, including a reminder with no deadline.
+    public func signal(at now: Date) -> Urgency {
+        if overdue(at: now) { return .expired }
+        if let reminder, reminder <= now { return deadline == nil ? .expired : urgency(at: now) }
+        guard let firstEvent else { return .none }
+        return firstEvent.timeIntervalSince(now) <= 3600 ? .soon
+             : firstEvent.timeIntervalSince(now) <= 86400 ? .today : .distant
+    }
+
     public func status(at now: Date) -> String? {
         guard let anchor else { return nil }
         let seconds = anchor.timeIntervalSince(now)
@@ -76,6 +86,8 @@ public struct Note: Codable, Identifiable, Equatable, Sendable {
     public var position: CGPoint
     public var isFloating = false
     public var group: UUID?
+    public var stackOrder: Int?
+    public var acknowledgedReminder: Date?
     /// An edited example becomes a regular, user-owned note.
     public var example: Int?
     public var nextOccurrenceID: UUID?
@@ -89,6 +101,23 @@ public struct Note: Codable, Identifiable, Equatable, Sendable {
     public var isCompleted: Bool { !active && (closedAs.map { $0 == .completed } ?? isTask) }
     public var title: String { String(text.prefix { !$0.isNewline }) }
     public var groupKey: UUID { isFloating ? id : (group ?? id) }
+    public func needsPrompt(at now: Date) -> Bool {
+        guard active, let fire = schedule.reminder, fire <= now else { return false }
+        return acknowledgedReminder != fire
+    }
+
+    /// The small portion visible in a stack has room for just one time.
+    /// Show the first actionable event until the reminder is acknowledged.
+    public func showsReminderOnEdge(at now: Date) -> Bool {
+        guard let fire = schedule.reminder else { return false }
+        guard let deadline = schedule.deadline else { return true }
+        return fire < deadline && deadline > now && (fire > now || needsPrompt(at: now))
+    }
+
+    public func edgeSignal(at now: Date) -> Schedule.Urgency {
+        if needsPrompt(at: now) { return .expired }
+        return schedule.signal(at: now)
+    }
 
     public init(id: UUID = UUID(), text: String, original: String? = nil, marked: Bool = false,
                 schedule: Schedule = Schedule(), position: CGPoint = .zero, now: Date = Date()) {

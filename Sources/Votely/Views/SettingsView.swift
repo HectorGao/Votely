@@ -1,0 +1,261 @@
+import AppKit
+import SwiftUI
+import VotelyCore
+
+enum SettingsSection: String, CaseIterable {
+    case general = "通用"
+    case reminders = "提醒与时间"
+    case shortcuts = "快捷操作"
+    case updates = "软件更新"
+
+    var icon: String {
+        switch self {
+        case .general: "switch.2"
+        case .reminders: "bell"
+        case .shortcuts: "keyboard"
+        case .updates: "arrow.triangle.2.circlepath"
+        }
+    }
+}
+
+extension WindowManager {
+    func showSettings(_ section: SettingsSection = .general) {
+        guard workspace.finishInline(), workspace.voice.phase == .ready else { return }
+        _ = workspace.flush()
+        closeHub()
+        let window = settingsWindow ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 626, height: 462),
+            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.title = "Votely 设置"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isReleasedWhenClosed = false
+        window.isMovableByWindowBackground = true
+        window.backgroundColor = .windowBackgroundColor
+        window.level = .floating
+        let host = NSHostingView(rootView: SettingsView(workspace: workspace, section: section))
+        host.sizingOptions = []
+        host.safeAreaRegions = []
+        window.contentView = host
+        if settingsWindow == nil { window.center() }
+        settingsWindow = window
+        if !workspace.testing { NSApp.activate() }
+        window.makeKeyAndOrderFront(nil)
+        Task { await workspace.alerts?.refreshPermission() }
+    }
+}
+
+struct SettingsView: View {
+    @Bindable var workspace: Workspace
+    @ViewState private var selected: SettingsSection
+
+    init(workspace: Workspace, section: SettingsSection) {
+        self.workspace = workspace
+        _selected = ViewState(initialValue: section)
+    }
+
+    private var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    Mark()
+                    Text("Votely").font(.system(size: 17, weight: .semibold))
+                }.padding(.horizontal, 11).padding(.bottom, 20)
+                ForEach(SettingsSection.allCases, id: \.self) { entry in
+                    Button {
+                        selected = entry
+                    } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: entry.icon).frame(width: 20)
+                                .foregroundStyle(selected == entry ? Ink.orange : Ink.muted)
+                            Text(entry.rawValue)
+                            Spacer()
+                        }.padding(.horizontal, 10).frame(height: 35)
+                            .font(.system(size: 13, weight: selected == entry ? .semibold : .regular))
+                            .background(RoundedRectangle(cornerRadius: 8).fill(selected == entry ? Ink.paper : .clear))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+                Spacer()
+                Text("Votely \(version)").monospacedDigit().foregroundStyle(Ink.muted)
+                    .font(.system(size: 12)).padding(.leading, 10)
+            }.padding(.top, 48).padding(.bottom, 21).padding(.horizontal, 12)
+                .frame(width: 169).background(Ink.surface)
+            VStack(alignment: .leading, spacing: 18) {
+                Text(selected.rawValue).font(.system(size: 21, weight: .semibold))
+                switch selected {
+                case .general: general
+                case .reminders: reminders
+                case .shortcuts: shortcuts
+                case .updates:
+                    if let service = workspace.updateService {
+                        UpdatePreferences(service: service, version: version)
+                    } else {
+                        Text("更新服务未启动").foregroundStyle(Ink.muted)
+                    }
+                }
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 28).padding(.top, 45).padding(.bottom, 16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .frame(width: 626, height: 462)
+        .font(.system(size: 13)).foregroundStyle(Ink.text).background(Ink.paper)
+        .environment(\.locale, Locale(identifier: "zh-Hans-CN"))
+        .ignoresSafeArea()
+    }
+
+    @ViewBuilder private var general: some View {
+        HStack {
+            Text("外观")
+            Spacer()
+            Picker("外观", selection: $workspace.appearance) {
+                Text("跟随系统").tag("system")
+                Text("暖瓷白").tag("light")
+                Text("炭黑").tag("dark")
+            }.pickerStyle(.segmented).labelsHidden().frame(width: 270)
+        }
+        Rule()
+        SettingSwitch(title: "显示桌面便签", detail: "收起到菜单栏后，提醒和快捷键仍然有效。", value:
+            Binding(get: { !workspace.desktopHidden }, set: { workspace.setDesktopHidden(!$0) }))
+        SettingSwitch(title: "在所有窗口上方显示", detail: "关闭后，只有单独点过图钉的便签会置顶。",
+                      value: $workspace.alwaysOnTop)
+        Rule()
+        HStack {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("本地数据").fontWeight(.medium)
+                hint("便签和草稿保存在此 Mac，不保存录音。")
+            }
+            Spacer()
+            Button("在 Finder 中查看") { workspace.showFile() }.buttonStyle(KeyStyle(compact: true))
+        }
+        Button("重看三张示例") {
+            workspace.windows?.settingsWindow?.orderOut(nil)
+            workspace.installExamplesIfNeeded(force: true)
+        }.buttonStyle(KeyStyle(compact: true))
+    }
+
+    @ViewBuilder private var reminders: some View {
+        SettingSwitch(title: "到点显示提醒卡", detail: "Votely 运行时单独弹出，收起便签后也能看到。关闭后仅使用系统通知。", value: $workspace.reminderCards)
+        HStack {
+            Button(workspace.waitingForPreview ? "即将弹出…" : "试一下提醒卡") { workspace.previewReminderCard() }
+                .buttonStyle(KeyStyle(compact: true))
+                .disabled(!workspace.reminderCards || workspace.waitingForPreview || workspace.reminderPreview != nil ||
+                          !workspace.board.remindersDue(at: workspace.now).isEmpty)
+            hint("3 秒后预览，不创建便签")
+        }
+        HStack {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("系统通知").fontWeight(.medium)
+                hint(workspace.systemNotificationStatus)
+            }
+            Spacer()
+            Button("通知设置…") { workspace.settings(.notifications) }.buttonStyle(KeyStyle(compact: true))
+        }
+        Rule()
+        VStack(alignment: .leading, spacing: 11) {
+            Text("时间色阶").fontWeight(.medium)
+            let levels: [Schedule.Urgency] = [.none, .distant, .today, .soon, .expired]
+            let labels = ["无时间", "24 小时外", "24 小时内", "最后 1 小时", "已到时间"]
+            HStack(spacing: 7) {
+                ForEach(levels.indices, id: \.self) { i in
+                    let level = levels[i]
+                    VStack(spacing: 7) {
+                        RoundedRectangle(cornerRadius: 5).fill(Ink.tone(level)).frame(height: 46)
+                            .overlay(alignment: .bottomLeading) {
+                                HStack(spacing: 3) {
+                                    if i == 0 { Capsule().frame(width: 14, height: 3) }
+                                    else {
+                                        ForEach(0..<i, id: \.self) { _ in
+                                            RoundedRectangle(cornerRadius: 1).frame(width: 3, height: 13)
+                                        }
+                                    }
+                                }.foregroundStyle(Ink.paper).padding(9)
+                            }
+                        Text(labels[i]).font(.system(size: 11.5)).foregroundStyle(Ink.muted).lineLimit(1)
+                    }
+                }
+            }
+            hint("颜色随时间靠近而变化。只设截止时间时，便签会变色，不发提醒。")
+        }
+    }
+
+    @ViewBuilder private var shortcuts: some View {
+        VStack(spacing: 14) {
+            hotkey("按住口述，松开保存", "⌃ ⌥ V")
+            hotkey("键入新便签", "⌃ ⌥ N")
+            hotkey("保存修改", "⌘ ↩")
+            hotkey("取消原位编辑", "Esc")
+            Rule()
+            hotkey("直接修改纸面", "双击正文")
+            hotkey("上下翻页", "滚轮或双指滑动")
+            hotkey("显示或收起全部便签", "⌥ 点菜单栏图标")
+        }
+        if let warning = workspace.shortcutNotice { hint(warning) }
+        Button("麦克风设置…") { workspace.settings(.microphone) }.buttonStyle(KeyStyle(compact: true))
+    }
+
+    private func hotkey(_ caption: String, _ key: String) -> some View {
+        HStack {
+            Text(caption)
+            Spacer()
+            Text(key).font(.system(size: 12.5, weight: .medium))
+                .padding(.horizontal, 9).frame(height: 23)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Ink.surface))
+        }
+    }
+}
+
+private func hint(_ text: String) -> some View {
+    Text(text).foregroundStyle(Ink.muted).font(.system(size: 12))
+        .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+}
+
+private struct SettingSwitch: View {
+    let title: String
+    let detail: String
+    @Binding var value: Bool
+    var body: some View {
+        HStack(spacing: 15) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).fontWeight(.medium)
+                hint(detail)
+            }
+            Spacer(minLength: 0)
+            Toggle(title, isOn: $value).labelsHidden().toggleStyle(.switch).controlSize(.small).tint(Ink.orange)
+        }
+    }
+}
+
+private struct UpdatePreferences: View {
+    @ObservedObject var service: UpdateService
+    let version: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Votely \(version)").font(.system(size: 15, weight: .semibold))
+                    hint("GitHub 正式版 · Apple 芯片")
+                }
+                Spacer()
+                Button("检查更新…") { service.checkNow() }.buttonStyle(KeyStyle(kind: .primary))
+                    .disabled(!service.canCheck)
+            }
+            Rule()
+            SettingSwitch(title: "自动检查更新", detail: "启动时检查一次，运行期间每小时检查 GitHub 正式版。",
+                          value: Binding(get: { service.checks }, set: service.setChecks))
+            SettingSwitch(title: "自动下载并安装", detail: "验证签名后，在没有编辑、录音或临近提醒时自动重启安装。",
+                          value: Binding(get: { service.downloads }, set: service.setDownloads))
+                .disabled(!service.checks)
+            Rule()
+            if let status = service.status { hint(status) }
+            if let date = service.lastCheck {
+                hint("上次检查 " + date.formatted(date: .abbreviated, time: .shortened))
+            }
+            Link("在 GitHub 查看版本记录 ↗", destination: URL(string: "https://github.com/HectorGao/Votely/releases")!)
+                .foregroundStyle(Ink.orange)
+        }
+    }
+}

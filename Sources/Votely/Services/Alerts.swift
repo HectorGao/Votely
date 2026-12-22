@@ -7,11 +7,30 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
     enum Response { case open, done, later }
     private let center = UNUserNotificationCenter.current()
     private var desired: [Reminder] = []
+    private var acknowledged = Set<UUID>()
     private var revision = 0
     private var running = false
     private var shouldRequest = false
     var onResponse: ((Reminder, Response) -> Void)?
     var onNotice: ((String?) -> Void)?
+    var onPermission: ((String) -> Void)?
+    var showsReminderCard: (() -> Bool)?
+
+    func refreshPermission() async {
+        let settings = await center.notificationSettings()
+        let summary: String
+        switch settings.authorizationStatus {
+        case .notDetermined: summary = "尚未授权 · 首次设置提醒时询问"
+        case .denied: summary = "通知未开启"
+        case .provisional: summary = "仅在通知中心显示"
+        case .authorized:
+            if settings.alertSetting != .enabled || settings.alertStyle == .none {
+                summary = "已授权，系统横幅未开启"
+            } else { summary = "已授权，允许显示通知" }
+        default: summary = "请在系统设置中查看"
+        }
+        onPermission?(summary)
+    }
 
     func connect() {
         center.delegate = self
@@ -30,6 +49,10 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
     /// open, restart with the newest state before scheduling any requests.
     func reconcile(board: Board, ask: Bool) {
         desired = board.active.compactMap(Reminder.init)
+        acknowledged = Set(board.active.compactMap { note in
+            guard let fire = note.schedule.reminder, note.acknowledgedReminder == fire else { return nil }
+            return note.id
+        })
         shouldRequest = shouldRequest || ask
         revision += 1
         guard !running else { return }
@@ -52,6 +75,7 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
             _ = try? await center.requestAuthorization(options: [.alert, .sound])
             permission = await center.notificationSettings().authorizationStatus
         }
+        await refreshPermission()
         let requests = await center.pendingNotificationRequests()
         let delivered = await center.deliveredNotifications()
         guard revision == version else { return }
@@ -69,7 +93,7 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
         let stale = delivered.compactMap { delivered -> String? in
             let request = delivered.request
             guard request.identifier.hasPrefix(Reminder.prefix) else { return nil }
-            if let item = Self.item(request),
+            if let item = Self.item(request), !acknowledged.contains(item.id),
                desired.contains(where: { item.matches($0, deliveredAt: delivered.date) }) { return nil }
             return request.identifier
         }
@@ -124,8 +148,10 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
                                              willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         guard let reminder = Self.item(notification.request) else { return [] }
         let date = notification.date
-        let isCurrent = await MainActor.run { desired.contains { reminder.matches($0, deliveredAt: date) } }
-        return isCurrent ? [.banner, .list, .sound] : []
+        return await MainActor.run {
+            guard !acknowledged.contains(reminder.id), desired.contains(where: { reminder.matches($0, deliveredAt: date) }) else { return [] }
+            return showsReminderCard?() == true ? [.list, .sound] : [.banner, .list, .sound]
+        }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,

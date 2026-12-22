@@ -17,7 +17,29 @@ final class Workspace {
     var stackTarget: UUID?
     var draggingID: UUID?
     private(set) var focusID: UUID?
+    private(set) var inlineEditor: Editor?
+    @ObservationIgnored private var beforeInline: Draft?
+    private(set) var desktopHidden: Bool
+    var alwaysOnTop: Bool {
+        didSet {
+            if !testing { UserDefaults.standard.set(alwaysOnTop, forKey: "alwaysOnTop") }
+            windows?.updateLevels()
+        }
+    }
+    var reminderCards: Bool {
+        didSet {
+            if !testing { UserDefaults.standard.set(reminderCards, forKey: "reminderCards") }
+            if !reminderCards { cancelReminderPreview() }
+            windows?.refreshReminder()
+        }
+    }
+    private(set) var reminderPreview: Note?
+    private(set) var waitingForPreview = false
+    @ObservationIgnored private var previewTask: Task<Void, Never>?
+    var systemNotificationStatus = "正在读取系统权限…"
+    var updateService: UpdateService?
     var desktop: [Note] {
+        if desktopHidden { return [] }
         if let focusID, let note = board.note(focusID), note.active { return [note] }
         return board.visible
     }
@@ -34,11 +56,18 @@ final class Workspace {
     @ObservationIgnored weak var windows: WindowManager?
     @ObservationIgnored var alerts: Alerts?
     @ObservationIgnored private var draftWrite: Task<Void, Never>?
+    @ObservationIgnored private var alarmWake: Task<Void, Never>?
+    @ObservationIgnored private var runningClock = false
     @ObservationIgnored private var forceHold = false
 
     init(file: BoardFile, testing: Bool = false) {
         self.file = file
         self.testing = testing
+        let prefs = UserDefaults.standard
+        desktopHidden = !testing && prefs.bool(forKey: "desktopHidden")
+        alwaysOnTop = testing || (prefs.object(forKey: "alwaysOnTop") as? Bool ?? true)
+        reminderCards = testing || (prefs.object(forKey: "reminderCards") as? Bool ?? true)
+        if testing { systemNotificationStatus = "测试环境 · 不发送系统通知" }
         appearance = testing ? "light" : UserDefaults.standard.string(forKey: "appearance") ?? "system"
         do { board = try file.read() }
         catch {
@@ -55,11 +84,13 @@ final class Workspace {
         advanceRepeats(at: Date())
         let client = Alerts()
         alerts = client
+        client.onPermission = { [weak self] description in self?.systemNotificationStatus = description }
+        client.showsReminderCard = { [weak self] in self?.reminderCards ?? false }
         client.onResponse = { [weak self] reminder, action in
             guard let self, let note = board.note(reminder.id), note.active,
                   note.schedule.reminder == reminder.fire, note.schedule.repetition == reminder.repetition else { return }
             switch action {
-            case .open: reveal(note.id)
+            case .open: acknowledge(note.id, fire: reminder.fire); reveal(note.id)
             case .done: complete(note.id)
             case .later: snooze(note.id)
             }
@@ -68,10 +99,57 @@ final class Workspace {
             guard let self, message != notificationNotice else { return }
             notificationNotice = message
             windows?.refresh()
-            if let message { windows?.toast(message, action: "设置") { self.settings(.notifications) } }
+            if let message { windows?.toast(message, action: "设置") { self.windows?.showSettings(.reminders) } }
         }
         client.connect()
         client.reconcile(board: board, ask: false)
+    }
+
+    func previewReminderCard() {
+        guard reminderCards, !waitingForPreview, reminderPreview == nil,
+              board.remindersDue(at: now).isEmpty else { return }
+        waitingForPreview = true
+        previewTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            guard let self else { return }
+            waitingForPreview = false
+            guard reminderCards, board.remindersDue(at: Date()).isEmpty else { return }
+            reminderPreview = Note(text: "喝口水，休息一下", schedule: Schedule(reminder: Date()))
+            windows?.refreshReminder()
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            cancelReminderPreview()
+        }
+    }
+
+    func cancelReminderPreview() {
+        previewTask?.cancel()
+        previewTask = nil
+        waitingForPreview = false
+        reminderPreview = nil
+        windows?.refreshReminder()
+    }
+
+    func watchReminders() {
+        runningClock = true
+        armNextAlarm()
+    }
+
+    private func armNextAlarm() {
+        guard runningClock else { return }
+        alarmWake?.cancel()
+        let reference = Date()
+        guard let target = board.active.compactMap(\.schedule.reminder).filter({ $0 > reference }).min()
+        else { return }
+        alarmWake = Task { @MainActor [weak self] in
+            do {
+                let delay = max(0, target.timeIntervalSinceNow)
+                try await Task.sleep(for: .seconds(delay), tolerance: .milliseconds(20))
+                try Task.checkCancellation()
+            } catch { return }
+            self?.tick()
+            self?.windows?.refreshReminder()
+            self?.armNextAlarm()
+        }
     }
 
     func tick(_ date: Date = Date(), reconcile: Bool = false) {
@@ -81,10 +159,14 @@ final class Workspace {
         if newDay || reconcile { advanceRepeats(at: date) }
         let crossed = board.active.contains { note in
             note.schedule.alertDue(at: date) != note.schedule.alertDue(at: previous)
+                || note.edgeSignal(at: date) != note.edgeSignal(at: previous)
                 || note.schedule.urgency(at: date) != note.schedule.urgency(at: previous)
         }
         if crossed || reconcile { windows?.refresh() }
-        if reconcile || newDay { alerts?.reconcile(board: board, ask: false) }
+        if reconcile || newDay {
+            armNextAlarm()
+            alerts?.reconcile(board: board, ask: false)
+        }
     }
 
     private func advanceRepeats(at date: Date) {
@@ -92,9 +174,11 @@ final class Workspace {
         updated.advanceRepeats(at: date)
         guard updated != board else { return }
         let oldTime = editor.draft.target.flatMap(board.note)?.schedule
-        if commit(updated), let id = editor.draft.target, editor.draft.customSchedule == oldTime {
-            syncEditorTime(id)
-        }
+        let inlineID = inlineEditor?.draft.target
+        let inlineTime = inlineID.flatMap(board.note)?.schedule
+        guard commit(updated) else { return }
+        if let id = editor.draft.target, editor.draft.customSchedule == oldTime { syncEditorTime(id) }
+        if let inlineID, inlineEditor?.draft.customSchedule == inlineTime { syncEditorTime(inlineID) }
     }
 
     @discardableResult
@@ -106,11 +190,16 @@ final class Workspace {
             let before = board.active.compactMap(Reminder.init).sorted { $0.id < $1.id }
             board = candidate
             if let focusID, board.note(focusID)?.active != true { self.focusID = nil }
+            if let id = inlineEditor?.draft.target, board.note(id)?.active != true { clearInline() }
+            if !testing && notesChanged { now = Date() }
             draftWrite?.cancel()
             dirty = false
             storageNotice = nil
             let after = board.active.compactMap(Reminder.init).sorted { $0.id < $1.id }
-            if before != after || ask { alerts?.reconcile(board: board, ask: ask) }
+            if before != after || ask {
+                armNextAlarm()
+                alerts?.reconcile(board: board, ask: ask)
+            }
             if notesChanged { windows?.refresh(turn: turn) }
             return true
         } catch {
@@ -145,6 +234,7 @@ final class Workspace {
 
     func showList(_ destination: Page = .list) {
         guard voice.phase == .ready else { windows?.showHub(); return }
+        guard finishInline() else { return }
         _ = flush()
         page = destination
         windows?.showHub()
@@ -168,7 +258,11 @@ final class Workspace {
         var candidate = board
         candidate.showExamples(installation: key, at: windows.freePoint(stacked: true, replacingExamples: true),
                                now: Date(), force: force)
-        if commit(candidate), force { setFocus(nil); windows.closeHub() }
+        if commit(candidate), force {
+            if desktopHidden { setDesktopHidden(false) }
+            setFocus(nil)
+            windows.closeHub()
+        }
     }
 
     func hideExamples() {
@@ -181,13 +275,88 @@ final class Workspace {
 
     func setFocus(_ id: UUID?) {
         guard id == nil || id.flatMap(board.note)?.active == true else { return }
+        guard finishInline() else { return }
+        if id != nil && desktopHidden { setDesktopHidden(false) }
         focusID = id
         windows?.refresh()
+    }
+
+    func setDesktopHidden(_ value: Bool) {
+        guard desktopHidden != value, finishInline() else { return }
+        desktopHidden = value
+        if !testing { UserDefaults.standard.set(value, forKey: "desktopHidden") }
+        windows?.changeVisibility(hidden: value)
+    }
+
+    func acknowledge(_ id: UUID, fire: Date) {
+        var next = board
+        next.acknowledge(id, fire: fire)
+        if next != board, commit(next) { alerts?.reconcile(board: board, ask: false) }
+    }
+
+    func editInPlace(_ id: UUID) {
+        guard voice.phase == .ready, !readError, let note = board.note(id), note.active,
+              inlineEditor?.draft.target != id, finishInline() else { return }
+        let base = Draft(note: note)
+        let saved = board.drafts[base.key]
+        if saved?.splitRows != nil { compose(id); return }
+        windows?.closeHub()
+        if !desktop.contains(where: { $0.id == id }) { reveal(id, preview: false) }
+        let local = Editor(saved ?? base)
+        beforeInline = saved
+        local.changed = { [weak self, weak local] value in
+            if self?.inlineEditor === local { self?.cache(value) }
+        }
+        inlineEditor = local
+        windows?.refresh()
+        windows?.cards[id]?.makeKeyAndOrderFront(nil)
+    }
+
+    private func clearInline() {
+        inlineEditor?.changed = nil
+        inlineEditor = nil
+        beforeInline = nil
+    }
+
+    @discardableResult
+    func finishInline(cancel: Bool = false) -> Bool {
+        guard let local = inlineEditor, let id = local.draft.target else { return true }
+        var next = board
+        var ask = false
+        if cancel {
+            next.drafts[local.draft.key] = beforeInline
+        } else {
+            let date = Date()
+            guard let old = board.note(id), local.validate(now: date, previous: old.schedule) else { return false }
+            var draft = local.draft
+            if let parsed = draft.inlineReminder(for: old, now: date) {
+                draft.sourceText = draft.text
+                draft.text = parsed.text
+                draft.customSchedule = parsed.schedule
+            }
+            guard next.save(draft, now: date) == id else { return false }
+            ask = draft.customSchedule?.reminder != nil && draft.customSchedule?.reminder != old.schedule.reminder
+        }
+        guard commit(next, ask: ask) else { return false }
+        clearInline()
+        windows?.refresh()
+        return true
+    }
+
+    var canRestartForUpdate: Bool {
+        voice.phase == .ready && inlineEditor == nil && draggingID == nil && !dirty && !readError &&
+            !waitingForPreview &&
+            windows?.hub.isVisible != true && windows?.reminderPanel.isVisible != true &&
+            windows?.settingsWindow?.isVisible != true && !board.active.contains {
+                guard let date = $0.schedule.reminder else { return false }
+                return date >= now && date.timeIntervalSince(now) < 90
+            }
     }
 
     func compose(_ target: UUID? = nil, timing: Bool = false, activate: Bool = true) {
         guard !readError else { showList(); return }
         guard voice.phase == .ready else { windows?.showHub(); return }
+        guard finishInline() else { return }
         let note = target.flatMap(board.note)
         if target != nil && note?.active != true { return }
         _ = flush()
@@ -237,6 +406,7 @@ final class Workspace {
         windows?.closeHub()
         if previous == nil {
             let message = source.parsed.caution != nil ? "已保留原话，时间待确认"
+                : desktopHidden ? "已保存，桌面便签已收起"
                 : focusID == nil ? "已钉到桌面" : "已保存，退出专注后显示"
             windows?.toast(message, action: "撤销", view: { [weak self] in self?.reveal(id) }) { [weak self] in
                 self?.archive(id)
@@ -308,6 +478,10 @@ final class Workspace {
     }
 
     private func syncEditorTime(_ id: UUID) {
+        if let local = inlineEditor, local.draft.target == id {
+            local.draft.customSchedule = board.note(id)?.schedule
+            beforeInline?.customSchedule = board.note(id)?.schedule
+        }
         if page == .compose && editor.draft.target == id && !editor.timing {
             editor.draft.customSchedule = board.note(id)?.schedule
         }
@@ -329,6 +503,8 @@ final class Workspace {
 
     func reveal(_ id: UUID, preview: Bool = true) {
         guard board.note(id)?.active == true else { return }
+        guard finishInline() else { return }
+        if desktopHidden { setDesktopHidden(false) }
         if focusID != nil {
             setFocus(id)
         } else {

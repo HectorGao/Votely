@@ -6,6 +6,12 @@ import VotelyCore
 final class WindowManager {
     let workspace: Workspace
     let hub = Panel("Votely", editable: true)
+    let reminderPanel = Panel("Votely 到点提醒")
+    var settingsWindow: NSWindow?
+    private var presentedReminder: Note?
+    private var reminderCount = 0
+    private var flights: [NSWindow] = []
+    private var flightID = UUID()
     private(set) var cards: [UUID: Panel] = [:]
     private var status: NSStatusItem?
     private var toastPanel: Panel?
@@ -48,7 +54,7 @@ final class WindowManager {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.target = target
         item.button?.action = action
-        item.button?.toolTip = "Votely · 便签"
+        item.button?.toolTip = "Votely · 点击查看便签，按住 ⌥ 点按隐藏或显示桌面"
         item.button?.setAccessibilityLabel("Votely 便签")
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         status = item
@@ -58,6 +64,7 @@ final class WindowManager {
     func updateStatus() {
         let symbol: String
         if workspace.voice.phase == .listening { symbol = "mic.fill" }
+        else if workspace.desktopHidden { symbol = "square.stack.3d.up.fill" }
         else if workspace.focusID != nil { symbol = "moon.fill" }
         else if workspace.board.active.contains(where: { $0.section(at: workspace.now) == .attention }) {
             symbol = "waveform.badge.exclamationmark"
@@ -79,6 +86,7 @@ final class WindowManager {
     }
 
     func refresh(turn: StackDirection? = nil) {
+        refreshReminder()
         let items = workspace.desktop
         let ids = Set(items.map(\.id))
         var retiring = cards.filter { !ids.contains($0.key) }
@@ -100,8 +108,28 @@ final class WindowManager {
             }
             let peers = workspace.focusID == nil ? workspace.board.members(of: item).filter { $0.id != item.id } : []
             card.stackKey = item.groupKey
+            let inline = workspace.inlineEditor?.draft.target == item.id
+            // Do not rebuild an active text view on a timer, permission change
+            // or another card's update. This also preserves IME composition.
+            if inline && card.editable && previous == nil {
+                cards[item.id] = card
+                continue
+            }
+            card.editable = inline
+            card.commit = nil
+            card.escape = nil
+            card.lostFocus = nil
             card.turnPage = nil
-            if !peers.isEmpty {
+            if inline {
+                card.commit = { [weak workspace] in workspace?.finishInline() }
+                card.escape = { [weak workspace] in workspace?.finishInline(cancel: true) }
+                card.lostFocus = { [weak workspace, weak card, weak local = workspace.inlineEditor] in
+                    Task { @MainActor in
+                        guard let workspace, let local, workspace.inlineEditor === local, card?.isKeyWindow != true else { return }
+                        workspace.finishInline()
+                    }
+                }
+            } else if !peers.isEmpty {
                 card.turnPage = { [weak workspace, id = item.id] direction in
                     guard let workspace, workspace.draggingID == nil else { return }
                     workspace.cycle(id, direction: direction)
@@ -117,12 +145,109 @@ final class WindowManager {
             if item.id != workspace.draggingID {
                 card.showContent(content, top: item.position)
             }
-            card.level = item.isFloating || item.id == previewID ? .floating : Self.desktop
+            card.level = level(for: item)
             if !card.isVisible { card.orderFrontRegardless() }
             cards[item.id] = card
         }
         for panel in retiring.values { panel.orderOut(nil) }
         updateStatus()
+    }
+
+    private func level(for item: Note) -> NSWindow.Level {
+        workspace.alwaysOnTop || item.isFloating || workspace.inlineEditor?.draft.target == item.id ||
+            item.id == previewID ? .floating : Self.desktop
+    }
+
+    func updateLevels() {
+        previewTimeout?.cancel()
+        previewID = nil
+        for (id, panel) in cards {
+            guard let item = workspace.board.note(id) else { continue }
+            panel.level = level(for: item)
+            if panel.level == .floating { panel.orderFrontRegardless() }
+        }
+    }
+
+    // Only the little paper copies travel. The real panels keep their desktop
+    // coordinates, hit targets and stack membership through a rapid reversal.
+    func changeVisibility(hidden: Bool) {
+        let generation = UUID()
+        flightID = generation
+        for flight in flights { flight.orderOut(nil) }
+        flights.removeAll()
+        for panel in cards.values { panel.alphaValue = 1 }
+        previewTimeout?.cancel()
+        clearPreview()
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { refresh(); return }
+        let anchor = status?.button?.window?.frame
+        let screen = NSScreen.main?.frame ?? .zero
+        let target = NSRect(x: (anchor?.midX ?? screen.midX) - 8,
+                            y: (anchor?.midY ?? screen.maxY - 12) - 5, width: 16, height: 10)
+        if !hidden { refresh() }
+        var destinations: [NSRect] = []
+        for card in cards.values {
+            guard let body = card.contentView, let bitmap = body.bitmapImageRepForCachingDisplay(in: body.bounds) else { continue }
+            body.layoutSubtreeIfNeeded()
+            body.cacheDisplay(in: body.bounds, to: bitmap)
+            let image = NSImage(size: body.bounds.size)
+            image.addRepresentation(bitmap)
+            let proxy = NSPanel(contentRect: hidden ? card.frame : target,
+                                styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+            proxy.isOpaque = false
+            proxy.isReleasedWhenClosed = false
+            proxy.backgroundColor = .clear
+            proxy.level = .statusBar
+            proxy.ignoresMouseEvents = true
+            proxy.hidesOnDeactivate = false
+            let view = NSImageView(frame: NSRect(origin: .zero, size: proxy.frame.size))
+            view.imageScaling = .scaleAxesIndependently
+            view.image = image
+            proxy.contentView = view
+            proxy.alphaValue = hidden ? 1 : 0
+            proxy.orderFrontRegardless()
+            destinations.append(hidden ? target : card.frame)
+            flights.append(proxy)
+            if !hidden { card.alphaValue = 0 }
+        }
+        if hidden { refresh() }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.24
+            context.timingFunction = CAMediaTimingFunction(name: hidden ? .easeIn : .easeOut)
+            for (i, proxy) in flights.enumerated() {
+                proxy.animator().setFrame(destinations[i], display: true)
+                proxy.animator().alphaValue = hidden ? 0 : 1
+            }
+        } completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.flightID == generation else { return }
+                for panel in self.cards.values { panel.alphaValue = 1 }
+                for flight in self.flights { flight.orderOut(nil) }
+                self.flights.removeAll()
+            }
+        }
+    }
+
+    func refreshReminder() {
+        let pending = workspace.reminderCards ? workspace.board.remindersDue(at: workspace.now) : []
+        if !pending.isEmpty && (workspace.waitingForPreview || workspace.reminderPreview != nil) {
+            workspace.cancelReminderPreview()
+            return
+        }
+        guard let first = pending.first ?? workspace.reminderPreview else {
+            if reminderPanel.isVisible { reminderPanel.orderOut(nil) }
+            presentedReminder = nil
+            reminderCount = 0
+            return
+        }
+        guard presentedReminder != first || pending.count != reminderCount || !reminderPanel.isVisible else { return }
+        reminderCount = pending.count
+        presentedReminder = first
+        let screen = status?.button?.window?.screen ?? NSScreen.main
+        let rect = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1024, height: 760)
+        reminderPanel.level = .popUpMenu
+        reminderPanel.showContent(ReminderCard(workspace: workspace, note: first, count: pending.count, preview: pending.isEmpty),
+                                  top: CGPoint(x: rect.maxX - 374, y: rect.maxY - 16))
+        reminderPanel.orderFrontRegardless()
     }
 
     func voiceChanged() {
@@ -195,10 +320,9 @@ final class WindowManager {
     }
 
     private func clearPreview() {
-        if let previewID, workspace.board.note(previewID)?.isFloating != true {
-            cards[previewID]?.level = Self.desktop
-        }
+        let previous = previewID
         previewID = nil
+        if let previous, let item = workspace.board.note(previous) { cards[previous]?.level = level(for: item) }
     }
 
     func toast(_ text: String, action: String, completed: Bool = false,
@@ -271,7 +395,7 @@ final class WindowManager {
         hovered = nil
         workspace.draggingID = nil
         guard let card = cards[id] else { return }
-        card.level = workspace.board.note(id)?.isFloating == true ? .floating : Self.desktop
+        if let item = workspace.board.note(id) { card.level = level(for: item) }
         if let target, dropTarget(id, location: point) == target {
             workspace.stack(id, onto: target)
         } else {

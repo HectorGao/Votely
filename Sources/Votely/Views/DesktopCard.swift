@@ -10,8 +10,12 @@ struct DesktopCard: View {
     private var focused: Bool { workspace.focusID == note.id }
     private var now: Date { workspace.now }
     private var plan: Schedule { note.schedule }
-    private var tone: Color { Ink.tone(plan.urgency(at: now)) }
+    private var labelSignal: Schedule.Urgency {
+        plan.deadline == nil ? note.edgeSignal(at: now) : plan.urgency(at: now)
+    }
+    private var tone: Color { Ink.tone(labelSignal) }
     private var hasStack: Bool { !others.isEmpty }
+    private var pageNumbers: [UUID: Int] { workspace.board.pageNumbers(for: note) }
     private var drop: Bool {
         workspace.stackTarget != nil && (workspace.stackTarget == note.id || workspace.draggingID == note.id)
     }
@@ -42,11 +46,17 @@ struct DesktopCard: View {
         .fixedSize()
     }
 
-    private var sheet: some View {
+    @ViewBuilder private var sheet: some View {
+        if let editor = workspace.inlineEditor, editor.draft.target == note.id {
+            InlinePaper(workspace: workspace, editor: editor, note: note)
+        } else { paper }
+    }
+
+    private var paper: some View {
         Surface(radius: 14) {
                 VStack(alignment: .leading, spacing: 0) {
                     header
-                    Button { workspace.compose(note.id) } label: {
+                    Group {
                         VStack(alignment: .leading, spacing: 7) {
                             Text(note.title)
                                 .font(.system(size: 19, weight: .semibold))
@@ -61,13 +71,16 @@ struct DesktopCard: View {
                         .frame(maxWidth: .infinity, minHeight: hasStack && plan.anchor == nil ? 62 : 0, alignment: .leading)
                         .padding(.top, 18).padding(.bottom, plan.anchor == nil ? 18 : 24)
                         .contentShape(Rectangle())
-                    }.buttonStyle(.plain).help("编辑完整便签").accessibilityHint("打开编辑")
+                    }.onTapGesture(count: 2) { workspace.editInPlace(note.id) }
+                        .help("双击直接修改这张便签")
+                        .accessibilityAction(named: "编辑便签") { workspace.editInPlace(note.id) }
                     if plan.anchor != nil { timing }
                     if note.pendingReason != nil && plan.anchor == nil { choices }
                     controls
                 }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 14)
                 .frame(width: Self.width)
             }
+            .paperEdge(note.edgeSignal(at: now))
             .overlay {
                 if drop {
                     RoundedRectangle(cornerRadius: 14).strokeBorder(Ink.orange, lineWidth: 2.5)
@@ -79,9 +92,9 @@ struct DesktopCard: View {
                 }
             }
         .contextMenu {
-            Button("编辑便签") { workspace.compose(note.id) }
+            Button("编辑便签") { workspace.editInPlace(note.id) }
             Button("设置时间…") { workspace.compose(note.id, timing: true) }
-            Button(note.isFloating ? "取消置顶" : "置顶这一张") { workspace.toggleFloat(note.id) }
+            Button(note.isFloating ? "取消单张置顶" : "单独置顶这一张") { workspace.toggleFloat(note.id) }
             Button(focused ? "退出专注" : "只看这一张") { workspace.setFocus(focused ? nil : note.id) }
             stackCommands
             Divider()
@@ -101,6 +114,11 @@ struct DesktopCard: View {
                 Button("退出专注") { workspace.setFocus(nil) }
                     .buttonStyle(KeyStyle(compact: true))
             } else if !note.isFloating {
+                if hasStack {
+                    Button { workspace.cycle(note.id) } label: {
+                        PageNumber(number: pageNumbers[note.id] ?? 1, urgency: note.edgeSignal(at: now))
+                    }.buttonStyle(.plain).help("下一张")
+                }
                 Menu {
                     if hasStack {
                         ForEach([note] + others) { item in
@@ -108,8 +126,8 @@ struct DesktopCard: View {
                                 workspace.reveal(item.id, preview: false)
                             } label: {
                                 if item.id == note.id {
-                                    Label(String(item.title.prefix(25)), systemImage: "checkmark")
-                                } else { Text(String(item.title.prefix(25))) }
+                                    Label(numberedTitle(item), systemImage: "checkmark")
+                                } else { Text(numberedTitle(item)) }
                             }
                         }
                         Divider()
@@ -119,10 +137,8 @@ struct DesktopCard: View {
                 } label: {
                     HStack(spacing: 5) {
                         if hasStack {
-                            Image(systemName: "square.3.layers.3d")
-                            if let index = note.example {
-                                Text("示例 \(index + 1)/3").monospacedDigit()
-                            } else { Text("\(others.count + 1) 张") }
+                            Text(note.example != nil ? "示例 · 共 \(others.count + 1) 张" : "共 \(others.count + 1) 张")
+                                .monospacedDigit()
                         } else { Grip(); Text("桌面便签") }
                         Image(systemName: "chevron.down").font(.system(size: 9, weight: .medium))
                     }.font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.muted).frame(height: 26)
@@ -137,11 +153,15 @@ struct DesktopCard: View {
                 .help("拖动便签，拖至另一张中心停留后松开可叠放")
             Tool(symbol: focused ? "moon.fill" : "moon", title: focused ? "退出专注" : "只看这一张",
                  selected: focused) { workspace.setFocus(focused ? nil : note.id) }
-            Tool(symbol: "pencil", title: "编辑便签") { workspace.compose(note.id) }
+            Tool(symbol: "pencil", title: "编辑便签") { workspace.editInPlace(note.id) }
             Tool(symbol: "clock", title: "设置时间") { workspace.compose(note.id, timing: true) }
-            Tool(symbol: note.isFloating ? "pin.fill" : "pin", title: note.isFloating ? "取消置顶" : "置顶这一张",
+            Tool(symbol: note.isFloating ? "pin.fill" : "pin", title: note.isFloating ? "取消单张置顶" : "单独置顶这一张",
                  selected: note.isFloating) { workspace.toggleFloat(note.id) }
         }.padding(.trailing, -4)
+    }
+
+    private func numberedTitle(_ item: Note) -> String {
+        String(format: "%02d  ", pageNumbers[item.id] ?? 1) + String(item.title.prefix(25))
     }
 
     @ViewBuilder private var stackCommands: some View {
@@ -168,7 +188,7 @@ struct DesktopCard: View {
         VStack(alignment: .leading, spacing: 9) {
             Button { workspace.compose(note.id, timing: true) } label: {
                 HStack(spacing: 7) {
-                    Dial(urgency: plan.urgency(at: now))
+                    Dial(urgency: labelSignal)
                     Text(Stamp.primary(plan, now: now)).font(.system(size: 13, weight: .semibold)).layoutPriority(1)
                     Spacer(minLength: 2)
                     if let status = plan.status(at: now), !(plan.deadline == nil && plan.alertDue(at: now)) {
@@ -183,7 +203,8 @@ struct DesktopCard: View {
             }
             if plan.reminder != nil && plan.deadline != nil {
                 Label(Stamp.reminder(plan, now: now), systemImage: plan.alertDue(at: now) ? "bell.badge" : "bell")
-                    .font(.system(size: 12)).monospacedDigit().foregroundStyle(Ink.muted)
+                    .font(.system(size: 12)).monospacedDigit()
+                    .foregroundStyle(note.showsReminderOnEdge(at: now) ? Ink.tone(note.edgeSignal(at: now)) : Ink.muted)
             } else if let label = Stamp.lead(plan, now: now) {
                 Label(label, systemImage: "bell").font(.system(size: 12)).monospacedDigit().foregroundStyle(Ink.muted)
             }
@@ -222,7 +243,7 @@ struct DesktopCard: View {
     private var controls: some View {
         HStack(spacing: 7) {
             if workspace.board.drafts[note.id.uuidString] != nil {
-                Button("继续编辑") { workspace.compose(note.id) }.buttonStyle(.plain).foregroundStyle(Ink.muted)
+                Button("继续编辑") { workspace.editInPlace(note.id) }.buttonStyle(.plain).foregroundStyle(Ink.muted)
             } else if hasStack {
                 Button { workspace.cycle(note.id) } label: {
                     Label("滚动翻页", systemImage: "arrow.up.arrow.down")
@@ -286,6 +307,7 @@ struct DesktopCard: View {
             CompleteButton(workspace: workspace, item: item)
             Button { workspace.reveal(item.id, preview: false) } label: {
                 HStack(spacing: 7) {
+                    PageNumber(number: pageNumbers[item.id] ?? 1, urgency: item.edgeSignal(at: now), compact: true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.title).font(.system(size: 14, weight: .medium)).lineLimit(1)
                         if !summary.isEmpty {
@@ -293,8 +315,8 @@ struct DesktopCard: View {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     if item.schedule.anchor != nil {
-                        Text(Stamp.primary(item.schedule, now: now))
-                            .font(.system(size: 11.5)).foregroundStyle(Ink.tone(item.schedule.urgency(at: now)))
+                        Text(Stamp.edge(item, now: now))
+                            .font(.system(size: 11.5)).foregroundStyle(Ink.tone(item.edgeSignal(at: now)))
                             .monospacedDigit().fixedSize()
                     }
                     Image(systemName: "chevron.up").font(.system(size: 10, weight: .medium)).foregroundStyle(Ink.muted)
@@ -309,17 +331,30 @@ struct DesktopCard: View {
                 .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Ink.text.opacity(0.13)))
                 .shadow(color: .black.opacity(0.13), radius: 3, y: 2)
         }
+        .paperEdge(item.edgeSignal(at: now), below: true)
     }
 
     private var overflow: some View {
         let hidden = others.dropFirst(2)
-        let attention = hidden.filter { $0.section(at: now) == .attention }
+        let attention = hidden.filter { $0.edgeSignal(at: now) == .expired }
+        let priority = attention.first ?? hidden.min {
+            let a = $0.showsReminderOnEdge(at: now) ? $0.schedule.reminder : $0.schedule.deadline
+            let b = $1.showsReminderOnEdge(at: now) ? $1.schedule.reminder : $1.schedule.deadline
+            return (a ?? .distantFuture) < (b ?? .distantFuture)
+        }
         return Button {
-            if let first = attention.first ?? hidden.first { workspace.reveal(first.id, preview: false) }
+            if let priority { workspace.reveal(priority.id, preview: false) }
         } label: {
             HStack(spacing: 8) {
                 Text("另有 \(hidden.count) 张")
-                if !attention.isEmpty { Text("其中 \(attention.count) 张已到时间").foregroundStyle(Ink.wine) }
+                if let priority {
+                    Circle().fill(Ink.tone(priority.edgeSignal(at: now))).frame(width: 7, height: 7)
+                    Text(priority.title).lineLimit(1)
+                    if priority.schedule.anchor != nil {
+                        Text(attention.isEmpty ? Stamp.edge(priority, now: now) : "\(attention.count) 张已到时间")
+                            .foregroundStyle(Ink.tone(priority.edgeSignal(at: now))).lineLimit(1).fixedSize()
+                    }
+                }
                 Spacer()
                 Image(systemName: "ellipsis")
             }.padding(.horizontal, 17).font(.system(size: 12, weight: .medium))
@@ -339,7 +374,7 @@ struct CompleteButton: View {
         Button { workspace.complete(item.id) } label: {
             Image(systemName: hover ? "checkmark.circle" : "circle")
                 .font(.system(size: 15))
-                .foregroundStyle(hover ? Ink.done : Ink.tone(item.schedule.urgency(at: workspace.now)))
+                .foregroundStyle(hover ? Ink.done : Ink.tone(item.edgeSignal(at: workspace.now)))
                 .frame(width: 22, height: 28).contentShape(Rectangle())
         }.buttonStyle(.plain).onHover { hover = $0 }
             .help("完成「\(String(item.title.prefix(32)))」")

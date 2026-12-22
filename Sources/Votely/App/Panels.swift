@@ -10,7 +10,7 @@ private final class ContentView<Content: View>: NSHostingView<Content> {
 
 @MainActor
 final class Panel: NSPanel {
-    let editable: Bool
+    var editable: Bool
     var escape: (() -> Void)?
     var commit: (() -> Void)?
     var lostFocus: (() -> Void)?
@@ -43,7 +43,7 @@ final class Panel: NSPanel {
         becomesKeyOnlyIfNeeded = false
         collectionBehavior = editable
             ? [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
-            : [.canJoinAllSpaces, .stationary, .ignoresCycle]
+            : [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
     }
 
     func showContent<Body: View>(_ view: Body, top: CGPoint) {

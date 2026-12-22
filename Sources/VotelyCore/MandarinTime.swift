@@ -31,6 +31,17 @@ extension Draft {
         return MandarinTime.parse(raw, now: reference, calendar: calendar)
     }
 
+    /// A changed, untimed card can take an explicit reminder as the user edits
+    /// it. Never reschedule an existing alarm just because its title changed.
+    public func inlineReminder(for note: Note, now: Date, calendar: Calendar = .current) -> Interpretation? {
+        guard target == note.id, text != note.text, note.schedule.anchor == nil,
+              customSchedule?.anchor == nil, text.contains("提醒我") || text.contains("提心我") else { return nil }
+        let parsed = MandarinTime.parse(text, now: now, calendar: calendar)
+        guard !parsed.timeOnly, parsed.caution == nil, parsed.schedule.reminder != nil,
+              !parsed.text.isEmpty else { return nil }
+        return parsed
+    }
+
     /// Parse the utterance independently. A date in the typed text is not
     /// necessarily part of a later voice command, and the draft may be hours old.
     @discardableResult
@@ -120,6 +131,13 @@ public enum MandarinTime {
         let full = NSRange(location: 0, length: source.length)
         var result = Interpretation(text: raw)
         guard !raw.isEmpty, conditional.firstMatch(in: raw, range: full) == nil else { return result }
+        // Accept a common dictation homophone only when it actually resolves
+        // to a timed reminder. Keep all other text (and the transcript) intact.
+        if raw.contains("提心我"), source.length <= 480 {
+            let repaired = parse(raw.replacingOccurrences(of: "提心我", with: "提醒我"),
+                                 now: now, calendar: calendar, existingDeadline: existingDeadline)
+            if repaired.schedule.reminder != nil { return repaired }
+        }
         func uncertain(_ reason: String, choices: [TimeChoice] = []) -> Interpretation {
             var value = Interpretation(text: raw)
             value.caution = reason

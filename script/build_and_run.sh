@@ -3,12 +3,12 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 MODE="${1:-run}"
 case "$MODE" in
-    run|--verify|--debug|--logs|--telemetry|--build|--smoke|--check-stack) ;;
-    *) echo "usage: $0 [--build|--verify|--smoke|--check-stack|--debug|--logs|--telemetry]" >&2; exit 2 ;;
+    run|--build-checks|--verify|--debug|--logs|--telemetry|--build|--smoke|--check-stack|--check-controls|--check-minute) ;;
+    *) echo "usage: $0 [--build|--build-checks|--verify|--smoke|--check-stack|--check-controls|--check-minute|--debug|--logs|--telemetry]" >&2; exit 2 ;;
 esac
 CONFIG="${CONFIGURATION:-debug}"
 APP="$PWD/dist/Votely.app"
-if [[ $MODE == --smoke || $MODE == --check-stack ]]; then
+if [[ $MODE == --build-checks || $MODE == --smoke || $MODE == --check-stack || $MODE == --check-controls || $MODE == --check-minute ]]; then
     CONFIG=debug
     APP="$PWD/.build/Checks/Votely.app"
 fi
@@ -29,10 +29,13 @@ if pgrep -f "^$BIN( |$)" >/dev/null; then
 fi
 swift build -c "$CONFIG" --product Votely
 BUILD="$(swift build -c "$CONFIG" --show-bin-path)"
-mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
+mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources" "$CONTENTS/Frameworks"
+SPARKLE=".build/artifacts/sparkle/Sparkle"
+/usr/bin/ditto "$SPARKLE/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" "$CONTENTS/Frameworks/Sparkle.framework"
+/bin/cp "$SPARKLE/LICENSE" "$CONTENTS/Resources/Sparkle-LICENSE"
 /usr/bin/install -m 755 "$BUILD/Votely" "$BIN"
 /bin/cp Resources/Info.plist "$CONTENTS/Info.plist"
-if [[ $MODE == --smoke || $MODE == --check-stack ]]; then
+if [[ $MODE == --build-checks || $MODE == --smoke || $MODE == --check-stack || $MODE == --check-controls || $MODE == --check-minute ]]; then
     /usr/bin/plutil -replace CFBundleIdentifier -string io.github.HectorGao.Votely.Checks "$CONTENTS/Info.plist"
 fi
 if [[ ! -e .build/Votely.icns || script/make_icon.swift -nt .build/Votely.icns ]]; then
@@ -42,18 +45,15 @@ fi
 /bin/cp .build/Votely.icns "$CONTENTS/Resources/Votely.icns"
 /usr/bin/plutil -lint "$CONTENTS/Info.plist"
 /usr/bin/codesign --force --sign - --timestamp=none "$APP"
-/usr/bin/codesign --verify --strict "$APP"
+/usr/bin/codesign --verify --deep --strict "$APP"
 echo "$APP"
 case "$MODE" in
-    --build) exit 0 ;;
+    --build|--build-checks) exit 0 ;;
     --debug) exec /usr/bin/lldb -- "$BIN" ;;
-    --smoke|--check-stack)
+    --smoke|--check-stack|--check-controls|--check-minute)
         QA="$(mktemp -d "${TMPDIR:-/tmp}/VotelyCheck.XXXXXX")"
         echo "Checks: $QA"
-        STACK_ONLY=0
-        if [[ $MODE == --check-stack ]]; then
-            STACK_ONLY=1
-        elif /usr/bin/say -v '?' | grep '^Tingting ' >/dev/null; then
+        if [[ $MODE == --smoke ]] && /usr/bin/say -v '?' | grep '^Tingting ' >/dev/null; then
             /usr/bin/say -v Tingting -o "$QA/voice.aiff" '明天下午四点半提醒我，五点前把评审稿发给林老师。'
             /usr/bin/say -v Tingting -o "$QA/after.aiff" '给花浇水，半个小时之后提醒我。'
             /usr/bin/say -v Tingting -o "$QA/before.aiff" '明天下午五点之前提醒我。'
@@ -61,7 +61,10 @@ case "$MODE" in
             /usr/bin/say -v Tingting -o "$QA/repeat.aiff" '每周五下午四点提醒我写周报。'
             /usr/bin/say -v Tingting -o "$QA/split.aiff" '买牛奶，然后取快递，最后写周报。'
         fi
-        /usr/bin/open -n -W "$APP" --env "VOTELY_CHECK_STACK=$STACK_ONLY" --args --smoke "$QA"
+        if [[ $MODE == --check-minute ]] && /usr/bin/say -v '?' | grep '^Tingting ' >/dev/null; then
+            /usr/bin/say -v Tingting -o "$QA/minute.aiff" '一分钟后提醒我喝水。'
+        fi
+        /usr/bin/open -n -W "$APP" --env "VOTELY_CHECK_MODE=$MODE" --args --smoke "$QA"
         cat "$QA/result.txt"
         grep -q "^PASS$" "$QA/result.txt"
         ;;

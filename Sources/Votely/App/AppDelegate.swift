@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         #if DEBUG
+        testFolder = UpdateSmoke.directory
         let args = CommandLine.arguments
         if args.count == 3 && args[1] == "--smoke" {
             testFolder = URL(fileURLWithPath: args[2], isDirectory: true)
@@ -38,6 +39,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windows.refresh()
         #if DEBUG
         if let testFolder {
+            if let directory = UpdateSmoke.directory {
+                Task { await UpdateSmoke.run(workspace, directory: directory) }
+                return
+            }
+            if ProcessInfo.processInfo.environment["VOTELY_CHECK_MODE"] == "--check-minute" { startClock() }
             Task {
                 await Smoke.run(workspace, windows: windows, folder: testFolder)
                 NSApp.terminate(nil)
@@ -46,16 +52,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         #endif
         workspace.installExamplesIfNeeded()
+        let updates = UpdateService(workspace: workspace)
+        workspace.updateService = updates
+        updates.start()
         shortcuts.action = { [weak self] key, down in self?.workspace.shortcut(key, pressed: down) }
         let conflicts = shortcuts.register()
         if !conflicts.isEmpty { workspace.shortcutNotice = conflicts.joined(separator: "、") + " 不可用，请从菜单栏操作。" }
         if workspace.readError { workspace.showList() }
         else if workspace.board.notes.isEmpty || workspace.board.drafts["new"] != nil { workspace.compose() }
 
-        tick = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.workspace.tick() }
-        }
-        if let tick { tick.tolerance = 0.4; RunLoop.main.add(tick, forMode: .common) }
+        startClock()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake),
             name: NSWorkspace.didWakeNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(willSleep),
@@ -66,8 +72,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
     }
 
+    private func startClock() {
+        workspace.watchReminders()
+        tick = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.workspace.tick() }
+        }
+        if let tick { tick.tolerance = 0.12; RunLoop.main.add(tick, forMode: .common) }
+    }
+
     @objc private func statusPressed() {
-        if NSApp.currentEvent?.type == .rightMouseUp {
+        if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
+            workspace.setDesktopHidden(!workspace.desktopHidden)
+        } else if NSApp.currentEvent?.type == .rightMouseUp {
             workspace.compose()
         } else if windows.hub.isVisible && workspace.page == .list && workspace.voice.phase == .ready {
             workspace.hide()
@@ -115,11 +131,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func newNote() { workspace.compose() }
-    @objc private func closePanel() { workspace.hide() }
+    @objc private func preferences() { windows.showSettings() }
+    @objc private func closePanel() {
+        if windows.settingsWindow?.isKeyWindow == true { windows.settingsWindow?.performClose(nil) }
+        else if workspace.inlineEditor != nil { workspace.finishInline() }
+        else { workspace.hide() }
+    }
 
     private func configureMainMenu() {
         let menu = NSMenu()
         let app = NSMenu(title: "Votely")
+        app.addItem(withTitle: "设置…", action: #selector(preferences), keyEquivalent: ",").target = self
+        app.addItem(.separator())
         app.addItem(withTitle: "退出 Votely", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(withTitle: app.title, action: nil, keyEquivalent: "").submenu = app
         let file = NSMenu(title: "文件")

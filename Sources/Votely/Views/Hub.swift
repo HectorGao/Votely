@@ -46,13 +46,7 @@ struct HubMenu: View {
                     Button("放弃当前修改", role: .destructive) { workspace.discard() }
                 }
             }
-            Picker("外观", selection: Bindable(workspace).appearance) {
-                Text("跟随系统").tag("system")
-                Text("暖瓷白").tag("light")
-                Text("炭黑").tag("dark")
-            }.pickerStyle(.menu)
-            Button("在 Finder 中查看数据") { workspace.showFile() }
-            Button("通知设置…") { workspace.settings(.notifications) }
+            Button("设置…") { workspace.windows?.showSettings() }.keyboardShortcut(",", modifiers: .command)
             Divider()
             Button("退出 Votely") { NSApp.terminate(nil) }.keyboardShortcut("q")
         } label: {
@@ -98,10 +92,11 @@ private struct Library: View {
                 HubMenu(workspace: workspace)
                 Tool(symbol: "xmark", title: "收起面板") { workspace.hide() }
             }
+            if !archive { DesktopControls(workspace: workspace) }
             if let notice = workspace.storageNotice ?? workspace.notificationNotice ?? workspace.shortcutNotice {
                 Button {
                     if workspace.storageNotice != nil { workspace.showFile() }
-                    else if workspace.notificationNotice != nil { workspace.settings(.notifications) }
+                    else if workspace.notificationNotice != nil { workspace.windows?.showSettings(.reminders) }
                 } label: {
                     Label(notice, systemImage: "exclamationmark.circle").foregroundStyle(Ink.wine)
                         .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
@@ -270,5 +265,35 @@ private struct LibraryRow: View {
                 Button("仅收起") { workspace.archive(item.id) }
             }
         }
+    }
+}
+
+private struct DesktopControls: View {
+    let workspace: Workspace
+    var body: some View {
+        HStack(spacing: 5) {
+            Button { workspace.setDesktopHidden(!workspace.desktopHidden) } label: {
+                Label(workspace.desktopHidden ? "显示便签" : "收起便签",
+                      systemImage: workspace.desktopHidden ? "eye" : "eye.slash")
+                    .frame(maxWidth: .infinity)
+            }
+            .help("按住 ⌥ 点菜单栏图标也可切换，不会停止提醒")
+            Divider().frame(height: 15)
+            Button { workspace.alwaysOnTop.toggle() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: workspace.alwaysOnTop ? "pin.fill" : "pin")
+                        .foregroundStyle(workspace.alwaysOnTop ? Ink.orange : Ink.muted)
+                    Text("全部置顶")
+                    Text(workspace.alwaysOnTop ? "开" : "关").font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(workspace.alwaysOnTop ? Ink.orange : Ink.muted)
+                }.frame(maxWidth: .infinity)
+            }.help(workspace.alwaysOnTop ? "关闭全部置顶，保留单张图钉" : "把桌面便签置于其他窗口上方")
+            Divider().frame(height: 15)
+            Tool(symbol: "gearshape", title: "设置  ⌘,") { workspace.windows?.showSettings() }
+                .padding(.horizontal, 6)
+        }
+        .buttonStyle(KeyStyle(kind: .quiet, compact: true))
+        .padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Ink.surface))
     }
 }
