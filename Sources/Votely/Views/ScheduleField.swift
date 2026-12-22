@@ -24,15 +24,15 @@ struct ScheduleField: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            segment(.year, "年")
+            segment(.year, L("年"))
             Text("/")
-            segment(.month, "月")
+            segment(.month, L("月"))
             Text("/")
-            segment(.day, "日")
+            segment(.day, L("日"))
             if !allDay {
-                segment(.hour, "小时").padding(.leading, 5)
+                segment(.hour, L("小时")).padding(.leading, 5)
                 Text(":")
-                segment(.minute, "分钟")
+                segment(.minute, L("分钟"))
             }
         }
         .font(.system(size: small ? 12 : 13).monospacedDigit())
@@ -40,7 +40,7 @@ struct ScheduleField: View {
         .padding(2)
         .background(RoundedRectangle(cornerRadius: 7).fill(Ink.surface))
         .fixedSize()
-        .help("点选数字，上下滚动调整。双击日期打开日历。")
+        .help(L("点选数字，上下滚动调整。双击日期打开日历。"))
         .onChange(of: focus) { resetInput() }
         .task(id: digits) {
             guard !digits.isEmpty else { return }
@@ -50,7 +50,7 @@ struct ScheduleField: View {
         .popover(isPresented: $showingCalendar) {
             DatePicker(title, selection: $date, displayedComponents: .date)
                 .labelsHidden().datePickerStyle(.graphical)
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+                .environment(\.locale, AppLanguage.shared.locale)
                 .padding(8)
                 .onChange(of: date) { showingCalendar = false }
         }
@@ -79,7 +79,7 @@ struct ScheduleField: View {
             .focused($focus, equals: part)
             .focusEffectDisabled()
             .onKeyPress { key in handle(key, part: part) }
-            .accessibilityLabel(title + name)
+            .accessibilityLabel(title + (AppLanguage.shared.current == .english ? " " : "") + name)
             .accessibilityValue(value)
             .accessibilityAdjustableAction { direction in
                 step(part, by: direction == .increment ? 1 : -1)

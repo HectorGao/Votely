@@ -11,9 +11,16 @@ final class Workspace {
     private(set) var now = Date()
     private(set) var dirty = false
     private(set) var readError = false
-    private(set) var storageNotice: String?
-    var notificationNotice: String?
-    var shortcutNotice: String?
+    private(set) var storageNoticeKey: String?
+    private var notificationNoticeKey: String?
+    var storageNotice: String? { storageNoticeKey.map { L($0) } }
+    var notificationNotice: String? { notificationNoticeKey.map { L($0) } }
+    var unavailableShortcuts: [String] = []
+    var shortcutNotice: String? {
+        guard !unavailableShortcuts.isEmpty else { return nil }
+        let separator = AppLanguage.shared.current == .english ? ", " : "、"
+        return L("%@ 不可用，请从菜单栏操作。", unavailableShortcuts.joined(separator: separator))
+    }
     var stackTarget: UUID?
     var draggingID: UUID?
     var pickup: PaperPickup?
@@ -69,6 +76,7 @@ final class Workspace {
     }
 
     @ObservationIgnored weak var windows: WindowManager?
+    @ObservationIgnored var languageChanged: (() -> Void)?
     @ObservationIgnored var alerts: Alerts?
     @ObservationIgnored private var draftWrite: Task<Void, Never>?
     @ObservationIgnored private var alarmWake: Task<Void, Never>?
@@ -79,23 +87,41 @@ final class Workspace {
         self.file = file
         self.testing = testing
         let prefs = UserDefaults.standard
+        let selection = LanguageChoice(rawValue: prefs.string(forKey: LanguageChoice.preferenceKey) ?? "") ?? .system
+        AppLanguage.shared.select(testing ? .chinese : selection)
         paperSize = PaperSizing(defaults: testing ? nil : prefs)
         desktopHidden = !testing && prefs.bool(forKey: "desktopHidden")
         alwaysOnTop = testing || (prefs.object(forKey: "alwaysOnTop") as? Bool ?? true)
         reminderCards = testing || (prefs.object(forKey: "reminderCards") as? Bool ?? true)
         if testing { systemNotificationStatus = "测试环境 · 不发送系统通知" }
         appearance = testing ? "light" : UserDefaults.standard.string(forKey: "appearance") ?? "system"
-        do { board = try file.read() }
+        do {
+            board = try file.read()
+            board.localizeExamples(Board.examples.map { L($0) })
+        }
         catch {
             board = Board()
             readError = true
-            storageNotice = "便签文件无法读取，已保护原文件。请在 Finder 中检查。"
+            storageNoticeKey = "便签文件无法读取，已保护原文件。请在 Finder 中检查。"
         }
         #if DEBUG
         if testing { voice.testSource = .unavailable(.microphone) }
         #endif
         voice.onResult = { [weak self] text, auto in self?.received(text, auto: auto) }
         voice.onTransition = { [weak self] in self?.windows?.voiceChanged() }
+    }
+
+    func setLanguage(_ choice: LanguageChoice) {
+        guard voice.phase == .ready else { return }
+        let old = AppLanguage.shared.current
+        AppLanguage.shared.select(choice)
+        if !testing { UserDefaults.standard.set(choice.rawValue, forKey: LanguageChoice.preferenceKey) }
+        guard old != AppLanguage.shared.current else { return }
+        board.localizeExamples(Board.examples.map { L($0) })
+        windows?.languageChanged()
+        languageChanged?()
+        alerts?.connect()
+        alerts?.reconcile(board: board, ask: false)
     }
 
     func setupAlerts() {
@@ -115,10 +141,10 @@ final class Workspace {
             }
         }
         client.onNotice = { [weak self] message in
-            guard let self, message != notificationNotice else { return }
-            notificationNotice = message
+            guard let self, message != notificationNoticeKey else { return }
+            notificationNoticeKey = message
             windows?.refresh()
-            if let message { windows?.toast(message, action: "设置") { self.windows?.showSettings(.reminders) } }
+            if let message { windows?.toast(L(message), action: L("设置")) { self.windows?.showSettings(.reminders) } }
         }
         client.connect()
         client.reconcile(board: board, ask: false)
@@ -225,15 +251,15 @@ final class Workspace {
             if !testing && notesChanged { now = Date() }
             draftWrite?.cancel()
             dirty = false
-            storageNotice = nil
+            storageNoticeKey = nil
             let after = board.active.compactMap(Reminder.init).sorted { $0.id < $1.id }
             if notesChanged || ask { armNextAlarm() }
             if before != after || ask { alerts?.reconcile(board: board, ask: ask) }
             if notesChanged { windows?.refresh(turn: turn, move: move) }
             return true
         } catch {
-            storageNotice = "保存失败，原文件未覆盖。请检查磁盘和文件夹权限。"
-            windows?.toast("未能写入磁盘", action: "查看") { [weak self] in self?.showList() }
+            storageNoticeKey = "保存失败，原文件未覆盖。请检查磁盘和文件夹权限。"
+            windows?.toast(L("未能写入磁盘"), action: L("查看")) { [weak self] in self?.showList() }
             return false
         }
     }
@@ -288,6 +314,7 @@ final class Workspace {
         var candidate = board
         candidate.showExamples(installation: key, at: windows.freePoint(stacked: true, replacingExamples: true),
                                now: Date(), force: force)
+        candidate.localizeExamples(Board.examples.map { L($0) })
         if commit(candidate), force {
             if desktopHidden { setDesktopHidden(false) }
             setFocus(nil)
@@ -299,7 +326,7 @@ final class Workspace {
         var candidate = board
         candidate.hideExamples(at: Date())
         if commit(candidate) {
-            windows?.toast("已收起示例", action: "重看") { [weak self] in self?.installExamplesIfNeeded(force: true) }
+            windows?.toast(L("已收起示例"), action: L("重看")) { [weak self] in self?.installExamplesIfNeeded(force: true) }
         }
     }
 
@@ -449,7 +476,7 @@ final class Workspace {
         guard source.validate(now: date, previous: previous?.schedule) else { return }
         var candidate = board
         guard let id = candidate.save(draft, now: date), let note = candidate.note(id) else {
-            source.issue = "这张便签已完成或收起，可先在列表中恢复。"
+            source.problem = .notice("这张便签已完成或收起，可先在列表中恢复。")
             return
         }
         if previous == nil, let windows { candidate.move(id, to: windows.freePoint(for: note)) }
@@ -459,14 +486,14 @@ final class Workspace {
         source.changed = nil
         windows?.closeHub()
         if previous == nil {
-            let message = source.parsed.caution != nil ? "已保留原话，时间待确认"
-                : desktopHidden ? "已保存，桌面便签已收起"
-                : focusID == nil ? "已钉到桌面" : "已保存，退出专注后显示"
-            windows?.toast(message, action: "撤销", view: { [weak self] in self?.reveal(id) }) { [weak self] in
+            let message = source.parsed.caution != nil ? L("已保留原话，时间待确认")
+                : desktopHidden ? L("已保存，桌面便签已收起")
+                : focusID == nil ? L("已钉到桌面") : L("已保存，退出专注后显示")
+            windows?.toast(message, action: L("撤销"), view: { [weak self] in self?.reveal(id) }) { [weak self] in
                 self?.archive(id)
             }
         } else {
-            windows?.toast("便签已更新", action: "查看") { [weak self] in self?.reveal(id) }
+            windows?.toast(L("便签已更新"), action: L("查看")) { [weak self] in self?.reveal(id) }
         }
     }
 
@@ -477,20 +504,20 @@ final class Workspace {
         for (index, piece) in pieces.enumerated() {
             let check = Editor(piece)
             if !check.validate(now: date, previous: piece.target.flatMap(board.note)?.schedule) {
-                source.issue = "第 \(index + 1) 张，" + (check.issue ?? "请核对内容和时间。")
+                source.problem = .row(index + 1, check.problem ?? .notice("请核对内容和时间。"))
                 return
             }
         }
         var next = board
         let point = windows?.freePoint(stacked: true) ?? .zero
         let ids = next.saveSplit(source.draft, position: point, now: date)
-        guard let first = ids.first else { source.issue = "原便签状态已改变，请重新打开。"; return }
+        guard let first = ids.first else { source.problem = .notice("原便签状态已改变，请重新打开。"); return }
         let ask = ids.contains { next.note($0)?.schedule.reminder != nil }
         guard commit(next, ask: ask) else { return }
         source.changed = nil
         windows?.closeHub()
-        let message = focusID == nil ? "已拆成 \(ids.count) 张便签" : "已保存 \(ids.count) 张，退出专注后全部显示"
-        windows?.toast(message, action: "查看") { [weak self] in self?.reveal(first) }
+        let message = focusID == nil ? L("已拆成 %ld 张便签", ids.count) : L("已保存 %ld 张，退出专注后全部显示", ids.count)
+        windows?.toast(message, action: L("查看")) { [weak self] in self?.reveal(first) }
     }
 
     func complete(_ id: UUID, at time: Date = Date()) { close(id, completed: true, at: time) }
@@ -506,8 +533,8 @@ final class Workspace {
             cancelVoice()
             windows?.closeHub()
         }
-        let done = next.note(id)?.nextOccurrenceID == nil ? "已完成" : "本次已完成，已安排下次"
-        windows?.toast(completed ? done : "已收起", action: "撤销", completed: completed,
+        let done = next.note(id)?.nextOccurrenceID == nil ? L("已完成") : L("本次已完成，已安排下次")
+        windows?.toast(completed ? done : L("已收起"), action: L("撤销"), completed: completed,
                        view: { [weak self] in self?.showList(completed ? .completed : .archive) }) { [weak self] in
             self?.restore(id)
         }
@@ -527,7 +554,7 @@ final class Workspace {
         next.snooze(id, now: date)
         if commit(next, ask: true) {
             syncEditorTime(id)
-            windows?.toast("10 分钟后再提醒", action: "调整") { [weak self] in self?.compose(id, timing: true) }
+            windows?.toast(L("10 分钟后再提醒"), action: L("调整")) { [weak self] in self?.compose(id, timing: true) }
         }
     }
 
@@ -702,8 +729,8 @@ final class Workspace {
                 let notes = storeCapture(capture)
                 if let first = notes.first {
                     windows?.closeHub()
-                    let message = desktopHidden ? "已拆为 \(notes.count) 张，桌面已收起" : "已拆成 \(notes.count) 张便签"
-                    windows?.toast(message, action: "撤销", view: { [weak self] in self?.reveal(first.id) }) {
+                    let message = desktopHidden ? L("已拆为 %ld 张，桌面已收起", notes.count) : L("已拆成 %ld 张便签", notes.count)
+                    windows?.toast(message, action: L("撤销"), view: { [weak self] in self?.reveal(first.id) }) {
                         [weak self] in self?.undoCapture(notes)
                     }
                     return
@@ -712,12 +739,12 @@ final class Workspace {
             let separator = spokenPrefix.isEmpty || spokenPrefix.hasSuffix("\n") ? "" : "\n"
             editor.type(spokenPrefix + separator + text)
             editor.beginSplit()
-            editor.issue = capture.issue
+            editor.problem = capture.issue.map(EntryIssue.speech)
             windows?.showHub()
             return
         }
         let warning = editor.draft.appendSpeech(text, now: Date())
-        editor.issue = warning ?? (fresh ? capture.issue : nil)
+        editor.problem = (warning ?? (fresh ? capture.issue : nil)).map(EntryIssue.speech)
         editor.focus = UUID()
         if fresh && editor.issue == nil {
             save(editor)

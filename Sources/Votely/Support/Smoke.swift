@@ -756,7 +756,15 @@ import UserNotifications
             let noticesBefore = await center.notificationSettings().authorizationStatus
             let requestsBefore = await center.pendingNotificationRequests().count
             try check(app.file.url.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL, "temporary data location")
-            switch ProcessInfo.processInfo.environment["VOTELY_CHECK_MODE"] {
+            let environment = ProcessInfo.processInfo.environment
+            if environment["VOTELY_CHECK_LANGUAGE"] == "en", environment["VOTELY_CHECK_MODE"] != "--check-english" {
+                app.setLanguage(.english)
+            }
+            switch environment["VOTELY_CHECK_MODE"] {
+            case "--check-english":
+                let suite = EnglishChecks(app: app, windows: windows)
+                defer { log += suite.report }
+                try await suite.run(create: create, snap: snap, click: click, key: key)
             case "--check-wheel":
                 let suite = WheelChecks(app: app, windows: windows)
                 defer { log += suite.report }

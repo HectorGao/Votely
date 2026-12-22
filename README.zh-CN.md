@@ -27,7 +27,7 @@
 ## 第一次使用
 
 1. 在[最新版本](https://github.com/HectorGao/Votely/releases/latest)下载以 `macOS-arm64.zip` 结尾的文件。解压后把 `Votely.app` 拖进「应用程序」并打开。需要搭载 Apple 芯片的 Mac 和 macOS 26 或更高版本。
-2. 跟着[新手引导](docs/screenshots/guide.png)说一句话，或点「用示例生成」。前两步会创建真实便签和提醒，可在对应步骤撤销。点麦克风才会请求权限，首次可能需要安装普通话语音资源。
+2. 在[新手引导](docs/screenshots/guide.png)右上角选择语言，然后说一句话，或点「用示例生成」。前两步会创建真实便签和提醒，可在对应步骤撤销。点麦克风才会请求权限，首次可能需要安装普通话语音资源。
 3. 平时按住 **⌃⌥V** 口述，松开保存。按 **⌃⌥N** 打字。时间含糊或正在续写草稿时，可以先核对。菜单栏的「设置 → 通用」能重看引导。
 
 > 当前安装包采用临时签名，尚未通过 Apple 公证。若 macOS 拦截打开，请核实下载来源并阅读 [Apple 的说明](https://support.apple.com/zh-cn/102445)。
@@ -56,7 +56,7 @@
 
 ## 数据与更新
 
-普通话转写在 Mac 上进行，无需账号，不保存录音。便签和草稿以未额外加密的 JSON 保存在 `~/Library/Application Support/Votely/board.json`。界面为简体中文。
+普通话转写在 Mac 上进行，无需账号，不保存录音。便签和草稿以未额外加密的 JSON 保存在 `~/Library/Application Support/Votely/board.json`。界面支持简体中文和英文，默认跟随系统。可在「设置」窗口左下角的「语言」切换，已有便签、草稿和提醒时间会保留。两种界面都用普通话口述和识别时间。
 
 运行时收起桌面仍会提醒，退出后需允许 macOS 系统通知。默认启动时及每小时检查 GitHub 正式版，验证更新清单和安装包签名后，空闲时重启安装。可在[设置](docs/screenshots/settings.png)中关闭。0.3 及更早版本需手动升级一次。
 
@@ -70,8 +70,10 @@ git clone https://github.com/HectorGao/Votely.git
 cd Votely
 ./script/build_and_run.sh
 ./script/test.sh
+python3 script/check_localization.py
 ./script/build_and_run.sh --smoke
 ./script/build_and_run.sh --check-guide
+./script/build_and_run.sh --check-english
 ./script/build_and_run.sh --check-minute
 ./script/build_and_run.sh --check-wheel
 ./script/build_and_run.sh --check-controls

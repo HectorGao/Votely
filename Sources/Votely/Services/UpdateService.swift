@@ -10,7 +10,12 @@ final class UpdateService: NSObject, ObservableObject, SPUUpdaterDelegate, @Main
     @Published private(set) var checks = false
     @Published private(set) var downloads = false
     @Published private(set) var lastCheck: Date?
-    @Published private(set) var status: String?
+    @Published private var statusKey: String?
+    private var version: String = ""
+    var status: String? {
+        guard let statusKey else { return nil }
+        return statusKey.contains("%@") ? L(statusKey, version) : L(statusKey)
+    }
     #if DEBUG
     private(set) var cycleError: NSError?
     #endif
@@ -41,10 +46,10 @@ final class UpdateService: NSObject, ObservableObject, SPUUpdaterDelegate, @Main
     func checkNow() {
         guard canCheck, let workspace else { return }
         guard workspace.voice.phase == .ready, workspace.finishInline(), workspace.flush() else {
-            status = "请先完成编辑或口述。"
+            statusKey = "请先完成编辑或口述。"
             return
         }
-        if workspace.availableVersion == nil { status = "正在检查 GitHub…" }
+        if workspace.availableVersion == nil { statusKey = "正在检查 GitHub…" }
         workspace.windows?.setShowingUpdater(true)
         controller.checkForUpdates(nil)
     }
@@ -79,7 +84,8 @@ final class UpdateService: NSObject, ObservableObject, SPUUpdaterDelegate, @Main
     }
 
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
-        status = "发现新版本 \(item.displayVersionString)"
+        version = item.displayVersionString
+        statusKey = "发现新版本 %@"
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor check: SPUUpdateCheck, error: Error?) {
@@ -89,22 +95,23 @@ final class UpdateService: NSObject, ObservableObject, SPUUpdaterDelegate, @Main
             #if DEBUG
             cycleError = failure
             #endif
-            status = failure.domain == SUSparkleErrorDomain && failure.code == 1001
+            statusKey = failure.domain == SUSparkleErrorDomain && failure.code == 1001
                 ? "已是最新版本" : "暂时无法更新，请稍后重试。"
-        } else if installTask == nil { status = "已完成检查" }
+        } else if installTask == nil { statusKey = "已完成检查" }
     }
 
     func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
                  immediateInstallationBlock install: @escaping () -> Void) -> Bool {
         guard updater.automaticallyDownloadsUpdates, updater.automaticallyChecksForUpdates else { return false }
-        status = "已下载 \(item.displayVersionString)，空闲时自动重启安装。"
+        version = item.displayVersionString
+        statusKey = "已下载 %@，空闲时自动重启安装。"
         installTask?.cancel()
         installTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
                 guard let self, let workspace = self.workspace, !Task.isCancelled else { return }
                 guard self.checks && self.downloads else {
-                    self.status = "已下载，将在退出时安装。"
+                    self.statusKey = "已下载，将在退出时安装。"
                     self.installTask = nil
                     return
                 }

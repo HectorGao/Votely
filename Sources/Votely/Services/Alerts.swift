@@ -34,14 +34,14 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
 
     func connect() {
         center.delegate = self
-        let finish = UNNotificationAction(identifier: "complete", title: "完成")
+        let finish = UNNotificationAction(identifier: "complete", title: L("完成"))
         func category(_ id: String, title: String) -> UNNotificationCategory {
             let later = UNNotificationAction(identifier: "later", title: title)
             return UNNotificationCategory(identifier: id, actions: [finish, later], intentIdentifiers: [])
         }
         center.setNotificationCategories([
-            category("note", title: "10 分钟后提醒"),
-            category("short", title: "10 分钟后提醒（晚于截止）")
+            category("note", title: L("10 分钟后提醒")),
+            category("short", title: L("10 分钟后提醒（晚于截止）"))
         ])
     }
 
@@ -83,8 +83,12 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
         let upcoming = desired.flatMap { $0.requests(at: now) }
         var pending: [String: Reminder] = [:]
         var remove: [String] = []
+        var relabel = Set<String>()
         for request in requests where request.identifier.hasPrefix(Reminder.prefix) {
-            if let item = Self.item(request) { pending[request.identifier] = item }
+            if let item = Self.item(request) {
+                pending[request.identifier] = item
+                if request.content.title != L("Votely · 提醒") { relabel.insert(request.identifier) }
+            }
             else { remove.append(request.identifier) }
         }
         let plan = ReminderPlan(desired: upcoming, pending: pending)
@@ -104,7 +108,9 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
             return
         }
         var failed = false
-        for item in plan.schedule {
+        // Updating the label in place never cancels a valid, imminent alert.
+        let translations = upcoming.filter { relabel.contains($0.identifier) && pending[$0.identifier] == $0 }
+        for item in plan.schedule + translations {
             guard version == revision else { return }
             let delay = (item.delivery ?? item.fire).timeIntervalSinceNow
             guard item.pattern != nil || delay > 0 else { continue }
@@ -113,7 +119,9 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
                 try await center.add(request)
             } catch {
                 // Do not let a previous request for a different time survive a failed replacement.
-                center.removePendingNotificationRequests(withIdentifiers: [item.identifier])
+                if pending[item.identifier] != item {
+                    center.removePendingNotificationRequests(withIdentifiers: [item.identifier])
+                }
                 failed = true
             }
         }
@@ -123,7 +131,7 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
 
     static func request(for item: Reminder, delay: TimeInterval) throws -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        content.title = "Votely · 提醒"
+        content.title = L("Votely · 提醒")
         content.body = item.text
         content.sound = .default
         content.categoryIdentifier = item.lateIfSnoozed ? "short" : "note"

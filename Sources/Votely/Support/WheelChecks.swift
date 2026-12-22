@@ -22,7 +22,7 @@ final class WheelChecks {
 
     private func point(_ panel: Panel, _ title: String, _ part: Calendar.Component) throws -> CGPoint {
         func find(_ view: NSView) -> ScheduleField.Field? {
-            if let field = view as? ScheduleField.Field, field.title == title, field.part == part { return field }
+            if let field = view as? ScheduleField.Field, field.title == L(title), field.part == part { return field }
             for child in view.subviews {
                 if let found = find(child) { return found }
             }

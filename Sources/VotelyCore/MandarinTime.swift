@@ -45,7 +45,7 @@ extension Draft {
     /// Parse the utterance independently. A date in the typed text is not
     /// necessarily part of a later voice command, and the draft may be hours old.
     @discardableResult
-    public mutating func appendSpeech(_ speech: String, now: Date, calendar: Calendar = .current) -> String? {
+    public mutating func appendSpeech(_ speech: String, now: Date, calendar: Calendar = .current) -> SpeechIssue? {
         let spoken = speech.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !spoken.isEmpty else { return nil }
         let base = resolved(calendar: calendar)
@@ -62,7 +62,7 @@ extension Draft {
             text = transcript
             if let reason = input.caution {
                 if prior.anchor == nil { customSchedule = nil }
-                else { return reason + "，原时间已保留。" }
+                else { return SpeechIssue(reason: reason, keptTime: true) }
             }
             return nil
         }
@@ -85,7 +85,7 @@ extension Draft {
         }
         customSchedule = merged
         if let alarm = merged.reminder, let due = merged.deadline, alarm > due {
-            return "提醒晚于截止，请点时钟核对。"
+            return SpeechIssue(reason: "提醒晚于截止，请点时钟核对。")
         }
         return nil
     }

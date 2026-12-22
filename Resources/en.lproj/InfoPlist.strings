@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "Votely uses the microphone only when you dictate a note. Speech is transcribed on this Mac. No audio is saved.";
+"NSSpeechRecognitionUsageDescription" = "Votely transcribes Mandarin speech into notes on this Mac.";

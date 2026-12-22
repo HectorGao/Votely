@@ -146,7 +146,8 @@ final class VoiceSession {
     private(set) var phase: Phase = .ready
     private(set) var transcript = ""
     private(set) var level: Float = 0
-    private(set) var message: String?
+    private var messageKey: String?
+    var message: String? { messageKey.map { L($0) } }
     private(set) var remedy: Remedy = .none
     private(set) var held = false
 
@@ -253,7 +254,7 @@ final class VoiceSession {
     func finish() {
         if phase == .preparing {
             cancel()
-            message = "准备好后再说一次，看到橙色指示灯时开始口述。"
+            messageKey = "准备好后再说一次，看到橙色指示灯时开始口述。"
             onTransition?()
             return
         }
@@ -283,7 +284,7 @@ final class VoiceSession {
         }
     }
 
-    func clearMessage() { message = nil; remedy = .none }
+    func clearMessage() { messageKey = nil; remedy = .none }
 
     private func stopInput() {
         timeout?.cancel()
@@ -311,12 +312,12 @@ final class VoiceSession {
         cancel()
         if !partial.isEmpty { onResult?(partial, false) }
         if let issue = error as? VoiceIssue {
-            message = issue.localizedDescription
+            messageKey = issue.errorDescription
             if issue == .model { remedy = .model }
             if issue == .microphone { remedy = .microphone }
         } else {
             remedy = .model
-            message = "转写中断，请检查中文语音资源。已识别的文字会保留。"
+            messageKey = "转写中断，请检查中文语音资源。已识别的文字会保留。"
         }
         onTransition?()
     }
@@ -334,10 +335,10 @@ final class VoiceSession {
                     try await installation.downloadAndInstall()
                 }
                 guard current == ticket else { return }
-                message = "中文语音资源已就绪，点麦克风开始。"
+                messageKey = "中文语音资源已就绪，点麦克风开始。"
             } catch {
                 guard current == ticket else { return }
-                message = "中文语音资源暂不可用，可稍后重试。"
+                messageKey = "中文语音资源暂不可用，可稍后重试。"
                 remedy = .model
             }
             set(.ready)

@@ -104,9 +104,11 @@ final class PaperChecks {
              key: (Panel, UInt16, String, NSEvent.ModifierFlags) throws -> Void,
              drag: (Panel, CGPoint, Bool) async throws -> Void) async throws {
         let now = Date()
-        let week = try create("整理旅行照片\n选出十张，寄给家人。", Schedule(reminder: now.addingTimeInterval(604800)))
-        let day = try create("寄出明信片", Schedule(deadline: now.addingTimeInterval(86400)))
-        let soon = try create("出门取咖啡", Schedule(reminder: now.addingTimeInterval(600)))
+        let english = AppLanguage.shared.current == .english
+        let week = try create(english ? "Sort travel photos\nSend ten favorites to my family." : "整理旅行照片\n选出十张，寄给家人。",
+                              Schedule(reminder: now.addingTimeInterval(604800)))
+        let day = try create(english ? "Mail the postcards" : "寄出明信片", Schedule(deadline: now.addingTimeInterval(86400)))
+        let soon = try create(english ? "Pick up coffee" : "出门取咖啡", Schedule(reminder: now.addingTimeInterval(600)))
         app.stack(day, onto: soon)
         app.stack(week, onto: day)
         app.tick(now)
@@ -376,7 +378,7 @@ final class PaperChecks {
                             click: (NSWindow, CGFloat, CGFloat, Int) async throws -> Void,
                             key: (Panel, UInt16, String, NSEvent.ModifierFlags) throws -> Void) async throws {
         app.gather(front)
-        let independent = try create("下午去看展览", nil)
+        let independent = try create(AppLanguage.shared.current == .english ? "Visit the gallery" : "下午去看展览", nil)
         app.toggleFloat(independent)
         try await pause(470)
         guard let source = windows.cards[front], let pinned = windows.cards[independent] else {

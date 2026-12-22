@@ -38,7 +38,10 @@ enum Ink {
     }
 }
 
-enum Stamp {
+@MainActor enum Stamp {
+    static func distance(_ seconds: TimeInterval) -> String {
+        Schedule.distance(seconds, language: AppLanguage.shared.current)
+    }
     static func clock(_ date: Date) -> String {
         let c = Calendar.current.dateComponents([.hour,.minute], from: date)
         return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
@@ -48,29 +51,35 @@ enum Stamp {
         let diff = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: date)).day
         let day: String
         switch diff {
-        case -1: day = "昨天"
-        case 0: day = today || allDay ? "今天" : ""
-        case 1: day = "明天"
-        case 2: day = "后天"
+        case -1: day = L("昨天")
+        case 0: day = today || allDay ? L("今天") : ""
+        case 1: day = L("明天")
+        case 2 where AppLanguage.shared.current == .chinese: day = "后天"
         default:
             let parts = cal.dateComponents([.year,.month,.day], from: date)
-            let year = parts.year == cal.component(.year, from: now) ? "" : "\(parts.year!)年"
-            day = "\(year)\(parts.month!)月\(parts.day!)日"
+            let sameYear = parts.year == cal.component(.year, from: now)
+            if AppLanguage.shared.current == .english {
+                let style = Date.FormatStyle().locale(AppLanguage.shared.locale).month(.abbreviated).day()
+                day = date.formatted(sameYear ? style : style.year())
+            } else {
+                let year = sameYear ? "" : "\(parts.year!)年"
+                day = "\(year)\(parts.month!)月\(parts.day!)日"
+            }
         }
         return allDay ? day : (day.isEmpty ? clock(date) : day + " " + clock(date))
     }
     static func deadline(_ plan: Schedule, now: Date) -> String {
         guard let date = plan.displayedDeadline else { return "" }
-        return name(date, now: now, allDay: plan.allDay) + " 截止"
+        return L("%@ 截止", name(date, now: now, allDay: plan.allDay))
     }
     static func reminder(_ plan: Schedule, now: Date) -> String {
         guard let date = plan.reminder else { return "" }
-        return name(date, now: now) + (date <= now ? " 提醒已到" : " 提醒")
+        return L(date <= now ? "%@ 提醒已到" : "%@ 提醒", name(date, now: now))
     }
     static func lead(_ plan: Schedule, now: Date) -> String? {
         guard let date = plan.reminder, let minutes = plan.leadMinutes else { return nil }
         let boundary = date.addingTimeInterval(Double(minutes) * 60)
-        return "比\(name(boundary, now: now, today: true)) 提前 \(minutes) 分钟"
+        return L("比%1$@ 提前 %2$ld 分钟", name(boundary, now: now, today: true), minutes)
     }
     static func edge(_ note: Note, now: Date) -> String {
         note.showsReminderOnEdge(at: now) ? reminder(note.schedule, now: now) : deadline(note.schedule, now: now)
@@ -124,7 +133,7 @@ struct Surface<Content: View>: View {
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .strokeBorder(Ink.text.opacity(0.105), lineWidth: 0.8).allowsHitTesting(false))
-            .environment(\.locale, Locale(identifier: "zh-Hans-CN"))
+            .environment(\.locale, AppLanguage.shared.locale)
     }
 }
 

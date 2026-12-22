@@ -21,7 +21,7 @@ struct PaperPickup {
 final class WindowManager {
     let workspace: Workspace
     let hub = Panel("Votely", editable: true)
-    let reminderPanel = Panel("Votely 到点提醒")
+    let reminderPanel = Panel(L("Votely 到点提醒"))
     var settingsWindow: NSWindow?
     var guideWindow: GuideWindow?
     private var lastSymbol: VotelySymbol.State?
@@ -76,7 +76,7 @@ final class WindowManager {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.target = target
         item.button?.action = action
-        item.button?.setAccessibilityLabel("Votely 便签")
+        item.button?.setAccessibilityLabel(L("Votely 便签"))
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         status = item
         updateStatus()
@@ -93,15 +93,28 @@ final class WindowManager {
             state = .attention
         } else { state = .ready }
         if state != lastSymbol {
-            button.image = VotelySymbol.menuImage(state)
-            button.setAccessibilityLabel(state.description)
+            let image = VotelySymbol.menuImage(state)
+            image.accessibilityDescription = L(state.description)
+            button.image = image
+            button.setAccessibilityLabel(L(state.description))
             lastSymbol = state
         }
-        button.toolTip = workspace.availableVersion.map { "Votely \($0) 可用，点按查看更新" }
-            ?? "Votely · 点击查看便签，按住 ⌥ 点按隐藏或显示桌面"
+        button.toolTip = workspace.availableVersion.map { L("Votely %@ 可用，点按查看更新", $0) }
+            ?? L("Votely · 点击查看便签，按住 ⌥ 点按隐藏或显示桌面")
     }
 
     var statusInstalled: Bool { status?.button?.image?.isTemplate == true }
+
+    func languageChanged() {
+        lastSymbol = nil
+        dismissToast()
+        settingsWindow?.title = L("Votely 设置")
+        guideWindow?.title = L("Votely 新手引导")
+        reminderPanel.title = L("Votely 到点提醒")
+        for panel in cards.values { panel.title = L("Votely 便签") }
+        refresh()
+        if hub.isVisible { hub.measure() }
+    }
     #if DEBUG
     var statusIcon: NSImage? { status?.button?.image }
     #endif
@@ -137,7 +150,7 @@ final class WindowManager {
                 retiring[old.key] = nil
                 if previewID == old.key { previewID = item.id }
             } else {
-                card = Panel("Votely 便签")
+                card = Panel(L("Votely 便签"))
             }
             let peers = workspace.focusID == nil ? workspace.board.members(of: item).filter { $0.id != item.id } : []
             if card.inTransit && item.id != workspace.draggingID && card.requestedTop != item.position {
@@ -422,7 +435,7 @@ final class WindowManager {
     func toast(_ text: String, action: String, completed: Bool = false,
                view: (() -> Void)? = nil, perform: @escaping () -> Void) {
         dismissToast()
-        let panel = Panel("Votely 操作反馈")
+        let panel = Panel(L("Votely 操作反馈"))
         panel.level = .popUpMenu
         let message = Surface(radius: 12) { [weak self] in
             HStack(spacing: 12) {
@@ -432,7 +445,7 @@ final class WindowManager {
                 }
                 Text(text).font(.system(size: 13, weight: .medium)).lineLimit(1)
                 if let view {
-                    Button("查看") { [weak self] in self?.dismissToast(); view() }
+                    Button(L("查看")) { [weak self] in self?.dismissToast(); view() }
                         .buttonStyle(.plain).foregroundStyle(Ink.muted)
                 }
                 Button(action) { [weak self] in self?.dismissToast(); perform() }.buttonStyle(KeyStyle(compact: true))

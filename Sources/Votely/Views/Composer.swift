@@ -23,9 +23,9 @@ struct Composer: View {
                         Spacer(minLength: 0)
                         switch voice.remedy {
                         case .model:
-                            Button("准备资源") { voice.installModel() }.buttonStyle(KeyStyle(compact: true))
+                            Button(L("准备资源")) { voice.installModel() }.buttonStyle(KeyStyle(compact: true))
                         case .microphone:
-                            Button("系统设置") { workspace.settings(.microphone) }.buttonStyle(KeyStyle(compact: true))
+                            Button(L("系统设置")) { workspace.settings(.microphone) }.buttonStyle(KeyStyle(compact: true))
                         case .none: EmptyView()
                         }
                     }.font(.system(size: 12))
@@ -59,28 +59,28 @@ struct Composer: View {
                 Text(phaseTitle).font(.system(size: 13, weight: .semibold))
             } else {
                 Mark()
-                Text(editor.draft.target == nil ? "Votely" : "编辑便签").font(.system(size: 15, weight: .semibold))
+                Text(editor.draft.target == nil ? "Votely" : L("编辑便签")).font(.system(size: 15, weight: .semibold))
             }
             Spacer()
             if !busy {
                 Button { workspace.showList() } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "rectangle.split.1x2")
-                        Text("全部便签")
+                        Text(L("全部便签"))
                     }.foregroundStyle(Ink.muted)
                 }.buttonStyle(KeyStyle(kind: .quiet, compact: true))
                 HubMenu(workspace: workspace)
             }
-            Tool(symbol: "xmark", title: busy ? "停止并保留文字" : "关闭并保留草稿") { workspace.hide() }
+            Tool(symbol: "xmark", title: busy ? L("停止并保留文字") : L("关闭并保留草稿")) { workspace.hide() }
         }
     }
 
     private var phaseTitle: String {
         switch voice.phase {
-        case .listening: "正在听"
-        case .preparing: "准备口述…"
-        case .finishing: "正在整理文字…"
-        case .downloading: "正在准备中文语音资源…"
+        case .listening: L("正在听")
+        case .preparing: L("准备口述…")
+        case .finishing: L("正在整理文字…")
+        case .downloading: L("正在准备中文语音资源…")
         case .ready: "Votely"
         }
     }
@@ -90,7 +90,7 @@ struct Composer: View {
             let text = editor.draft.text + (editor.draft.text.isEmpty ? "" : "\n") + voice.transcript
             ScrollViewReader { proxy in
                 ScrollView {
-                    Text(text.isEmpty ? (voice.phase == .listening ? "开始说话…" : "稍等片刻…") : text)
+                    Text(text.isEmpty ? (voice.phase == .listening ? L("开始说话…") : L("稍等片刻…")) : text)
                         .font(.system(size: 18, weight: .medium)).lineSpacing(4)
                         .foregroundStyle(text.isEmpty ? Ink.muted : Ink.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -106,12 +106,12 @@ struct Composer: View {
                 .frame(height: editor.timing ? 78 : 102)
                 .overlay(alignment: .topLeading) {
                     if editor.draft.text.isEmpty {
-                        Text("记下一件事，或说出一个灵感…")
+                        Text(L("记下一件事，或说出一个灵感…"))
                             .font(.system(size: 18)).foregroundStyle(Ink.muted.opacity(0.82))
                             .padding(.top, 1).allowsHitTesting(false)
                     }
                 }
-                .accessibilityLabel("便签正文")
+                .accessibilityLabel(L("便签正文"))
         }
     }
 
@@ -126,12 +126,12 @@ struct Composer: View {
             Spacer(minLength: 4)
             if voice.phase == .listening {
                 if voice.held {
-                    Text("松开结束").foregroundStyle(Ink.muted)
+                    Text(L("松开结束")).foregroundStyle(Ink.muted)
                 } else {
-                    Button("结束口述") { voice.finish() }.buttonStyle(KeyStyle(kind: .primary))
+                    Button(L("结束口述")) { voice.finish() }.buttonStyle(KeyStyle(kind: .primary))
                 }
             } else {
-                Button("取消") { workspace.cancelVoice() }.buttonStyle(KeyStyle())
+                Button(L("取消")) { workspace.cancelVoice() }.buttonStyle(KeyStyle())
             }
         }.frame(height: 31)
     }
@@ -143,17 +143,17 @@ struct Composer: View {
             Button { editor.beginSplit() } label: {
                 HStack {
                     Image(systemName: "square.stack")
-                    Text("拆成 \(count) 张待办")
+                    Text(L("拆成 %ld 张待办", count))
                     Spacer()
-                    Text("预览").foregroundStyle(Ink.muted)
+                    Text(L("预览")).foregroundStyle(Ink.muted)
                     Image(systemName: "chevron.right").font(.system(size: 11))
                 }.padding(.horizontal, 10).frame(height: 32)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Ink.surface))
-            }.buttonStyle(.plain).help("逐条核对后再保存")
+            }.buttonStyle(.plain).help(L("逐条核对后再保存"))
         }
         if let caution = value.caution {
             VStack(alignment: .leading, spacing: 8) {
-                Text(caution).font(.system(size: 12)).foregroundStyle(Ink.muted)
+                Text(L(caution)).font(.system(size: 12)).foregroundStyle(Ink.muted)
                 if !value.choices.isEmpty {
                     HStack(spacing: 6) {
                         ForEach(value.choices, id: \.time) { choice in
@@ -161,7 +161,7 @@ struct Composer: View {
                                 editor.draft.customSchedule = choice.schedule
                             }.buttonStyle(KeyStyle(compact: true))
                         }
-                        Button("仅保留文字") { editor.draft.customSchedule = Schedule() }
+                        Button(L("仅保留文字")) { editor.draft.customSchedule = Schedule() }
                             .buttonStyle(KeyStyle(kind: .quiet, compact: true))
                     }
                 }
@@ -170,9 +170,9 @@ struct Composer: View {
             HStack(spacing: 5) {
                 Button { editor.beginTiming() } label: {
                     ScheduleLine(plan: value.schedule, now: workspace.now)
-                }.buttonStyle(.plain).help("调整时间")
+                }.buttonStyle(.plain).help(L("调整时间"))
                 Spacer(minLength: 0)
-                Tool(symbol: "xmark.circle", title: "取消时间") {
+                Tool(symbol: "xmark.circle", title: L("取消时间")) {
                     editor.draft.customSchedule = Schedule()
                 }
             }
@@ -180,42 +180,42 @@ struct Composer: View {
                 Text(label).font(.system(size: 12)).monospacedDigit().foregroundStyle(Ink.muted)
             }
         } else if editor.draft.target == nil && editor.draft.customSchedule != nil {
-            Button("重新识别文字中的时间") { editor.draft.customSchedule = nil }
+            Button(L("重新识别文字中的时间")) { editor.draft.customSchedule = nil }
                 .buttonStyle(.plain).foregroundStyle(Ink.muted).font(.system(size: 12))
         } else if editor.draft.text.isEmpty {
             HStack(spacing: 5) {
-                Text("按住").foregroundStyle(Ink.muted)
+                Text(L("按住")).foregroundStyle(Ink.muted)
                 Text("⌃⌥V").fontWeight(.medium)
-                Text("口述").foregroundStyle(Ink.muted)
+                Text(L("口述")).foregroundStyle(Ink.muted)
                 Spacer()
-                Text("⌘↩ 钉上").foregroundStyle(Ink.muted)
+                Text(L("⌘↩ 钉上")).foregroundStyle(Ink.muted)
             }.font(.system(size: 12))
         }
     }
 
     private var actions: some View {
         HStack(spacing: 6) {
-            Tool(symbol: "mic", title: "开始普通话口述") { workspace.beginVoice() }
-            Tool(symbol: "clock", title: "设置提醒和截止", selected: editor.timing || editor.schedule.anchor != nil) {
+            Tool(symbol: "mic", title: L("开始普通话口述")) { workspace.beginVoice() }
+            Tool(symbol: "clock", title: L("设置提醒和截止"), selected: editor.timing || editor.schedule.anchor != nil) {
                 if editor.timing { editor.timing = false } else { editor.beginTiming() }
             }
             if editor.schedule.anchor == nil {
                 Button {
                     editor.draft.marked.toggle()
                 } label: {
-                    Label(editor.draft.marked ? "待办" : "标为待办", systemImage: editor.draft.marked ? "checkmark.circle.fill" : "circle")
+                    Label(editor.draft.marked ? L("待办") : L("标为待办"), systemImage: editor.draft.marked ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(editor.draft.marked ? Ink.text : Ink.muted)
                         .font(.system(size: 12))
-                }.buttonStyle(.plain).padding(.leading, 3).help("放入「待办」分组，随手记也可以完成")
+                }.buttonStyle(.plain).padding(.leading, 3).help(L("放入「待办」分组，随手记也可以完成"))
             }
             Spacer()
             if editor.timing {
-                Button("收起时间") { editor.timing = false }.buttonStyle(KeyStyle(kind: .quiet, compact: true))
+                Button(L("收起时间")) { editor.timing = false }.buttonStyle(KeyStyle(kind: .quiet, compact: true))
             }
-            Button(editor.draft.target == nil ? "钉到桌面" : "保存修改") { workspace.save(editor) }
+            Button(editor.draft.target == nil ? L("钉到桌面") : L("保存修改")) { workspace.save(editor) }
                 .buttonStyle(KeyStyle(kind: .primary))
                 .disabled(editor.draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .help("保存  ⌘↩")
+                .help(L("保存  ⌘↩"))
         }
     }
 }
@@ -226,7 +226,7 @@ struct ScheduleLine: View {
     var body: some View {
         HStack(spacing: 9) {
             if let repeating = plan.repeatingLabel {
-                Label(repeating, systemImage: "repeat").foregroundStyle(Ink.muted)
+                Label(L(repeating), systemImage: "repeat").foregroundStyle(Ink.muted)
             }
             if plan.reminder != nil {
                 Label(Stamp.reminder(plan, now: now), systemImage: "bell")

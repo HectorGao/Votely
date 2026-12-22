@@ -30,9 +30,14 @@ public struct Countdown: Equatable, Sendable {
         }
     }
 
-    public var label: String {
-        if seconds <= 0 { return isReminder ? "已到点" : seconds > -60 ? "已截止" : "已逾期" }
-        if seconds < 60 { return "\(Int(ceil(seconds))) 秒" }
-        return Schedule.distance(seconds)
+    public var label: String { label(in: .chinese) }
+
+    public func label(in language: DisplayLanguage) -> String {
+        if seconds <= 0 {
+            if language == .english { return isReminder || seconds > -60 ? "Due" : "Overdue" }
+            return isReminder ? "已到点" : seconds > -60 ? "已截止" : "已逾期"
+        }
+        if seconds < 60 { return "\(Int(ceil(seconds)))" + (language == .english ? "s" : " 秒") }
+        return Schedule.distance(seconds, language: language)
     }
 }

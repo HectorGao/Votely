@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let file = BoardFile(url: directory.appendingPathComponent("board.json"))
         workspace = Workspace(file: file, testing: testFolder != nil)
         windows = WindowManager(workspace)
+        workspace.languageChanged = { [weak self] in self?.configureMainMenu() }
         workspace.setupAlerts()
         configureMainMenu()
     }
@@ -44,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
             let mode = ProcessInfo.processInfo.environment["VOTELY_CHECK_MODE"]
-            if mode == "--check-minute" || mode == "--check-guide" || mode == "--check-wheel" { startClock() }
+            if ["--check-minute", "--check-guide", "--check-wheel", "--check-english"].contains(mode) { startClock() }
             Task {
                 await Smoke.run(workspace, windows: windows, folder: testFolder)
                 NSApp.terminate(nil)
@@ -57,8 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         workspace.updateService = updates
         updates.start()
         shortcuts.action = { [weak self] key, down in self?.workspace.shortcut(key, pressed: down) }
-        let conflicts = shortcuts.register()
-        if !conflicts.isEmpty { workspace.shortcutNotice = conflicts.joined(separator: "、") + " 不可用，请从菜单栏操作。" }
+        workspace.unavailableShortcuts = shortcuts.register()
 
         startClock()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake),
@@ -121,10 +121,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if workspace.voice.phase != .ready { workspace.cancelVoice() }
         if workspace.flush() { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = "草稿尚未保存"
-        alert.informativeText = "请检查本地存储。现在退出将丢失最后一次未写入的修改。"
-        alert.addButton(withTitle: "返回编辑")
-        alert.addButton(withTitle: "仍然退出")
+        alert.messageText = L("草稿尚未保存")
+        alert.informativeText = L("请检查本地存储。现在退出将丢失最后一次未写入的修改。")
+        alert.addButton(withTitle: L("返回编辑"))
+        alert.addButton(withTitle: L("仍然退出"))
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
     }
 
@@ -147,22 +147,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func configureMainMenu() {
         let menu = NSMenu()
         let app = NSMenu(title: "Votely")
-        app.addItem(withTitle: "设置…", action: #selector(preferences), keyEquivalent: ",").target = self
+        app.addItem(withTitle: L("设置…"), action: #selector(preferences), keyEquivalent: ",").target = self
         app.addItem(.separator())
-        app.addItem(withTitle: "退出 Votely", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: L("退出 Votely"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(withTitle: app.title, action: nil, keyEquivalent: "").submenu = app
-        let file = NSMenu(title: "文件")
-        file.addItem(withTitle: "新建便签", action: #selector(newNote), keyEquivalent: "n").target = self
-        file.addItem(withTitle: "关闭", action: #selector(closePanel), keyEquivalent: "w").target = self
+        let file = NSMenu(title: L("文件"))
+        file.addItem(withTitle: L("新建便签"), action: #selector(newNote), keyEquivalent: "n").target = self
+        file.addItem(withTitle: L("关闭"), action: #selector(closePanel), keyEquivalent: "w").target = self
         menu.addItem(withTitle: file.title, action: nil, keyEquivalent: "").submenu = file
-        let edit = NSMenu(title: "编辑")
-        edit.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
+        let edit = NSMenu(title: L("编辑"))
+        edit.addItem(withTitle: L("撤销"), action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: L("重做"), action: Selector(("redo:")), keyEquivalent: "Z")
         edit.addItem(.separator())
-        edit.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(withTitle: L("剪切"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: L("复制"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: L("粘贴"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: L("全选"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         menu.addItem(withTitle: edit.title, action: nil, keyEquivalent: "").submenu = edit
         NSApp.mainMenu = menu
     }

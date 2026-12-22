@@ -6,10 +6,10 @@ import VotelyCore
 enum GuideStep: Int, CaseIterable {
     case reminder, split, stack, menu
 
-    var example: String? {
+    @MainActor var example: String? {
         switch self {
-        case .reminder: "一分钟后提醒我喝水"
-        case .split: "十分钟后提醒我取快递，然后买牛奶，最后写周报"
+        case .reminder: L("一分钟后提醒我喝水")
+        case .split: L("十分钟后提醒我取快递，然后买牛奶，最后写周报")
         default: nil
         }
     }
@@ -23,7 +23,8 @@ final class GuideSession {
     private(set) var step = GuideStep.reminder
     private var saved: [GuideStep: [Note]] = [:]
     private var entries: [GuideStep: String] = [:]
-    private(set) var issue: String?
+    private var problem: EntryIssue?
+    var issue: String? { problem?.message }
     private(set) var editing = false
     private var holdingShortcut = false
     private(set) var closed = false
@@ -35,7 +36,11 @@ final class GuideSession {
     var receipt: [Note] { saved[step] ?? [] }
     var input: String {
         get { entries[step] ?? "" }
-        set { entries[step] = newValue; issue = nil }
+        set {
+            guard newValue != input else { return }
+            entries[step] = newValue
+            problem = nil
+        }
     }
 
     init(_ workspace: Workspace) { self.workspace = workspace }
@@ -45,14 +50,14 @@ final class GuideSession {
         voice.clearMessage()
         holdingShortcut = false
         step = next
-        issue = nil
+        problem = nil
         editing = !input.isEmpty && receipt.isEmpty
     }
 
     func toggleText() {
         guard !closed, !busy, step.example != nil, receipt.isEmpty else { return }
         editing.toggle()
-        issue = nil
+        problem = nil
         voice.clearMessage()
     }
 
@@ -60,7 +65,7 @@ final class GuideSession {
         guard !closed, step.example != nil, receipt.isEmpty else { return }
         switch voice.phase {
         case .ready:
-            issue = nil
+            problem = nil
             editing = false
             voice.begin(held: true)
         case .listening: voice.finish()
@@ -88,22 +93,39 @@ final class GuideSession {
         if !partial.isEmpty { receive(partial, final: false) }
     }
 
+    func useExample() {
+        guard !closed, !busy, let example = step.example, receipt.isEmpty else { return }
+        if AppLanguage.shared.current == .chinese {
+            receive(example, final: true)
+            return
+        }
+        let tasks = step == .reminder ? [L("喝水")] : [L("取快递"), L("买牛奶"), L("写周报")]
+        let reminder = Date().addingTimeInterval(step == .reminder ? 60 : 600)
+        guard let preset = VoiceCapture(exampleTasks: tasks, firstReminder: reminder) else { return }
+        voice.clearMessage()
+        input = example
+        save(preset)
+    }
+
     func receive(_ text: String, final: Bool) {
         guard !closed, !busy, step.example != nil, receipt.isEmpty else { return }
         holdingShortcut = false
         input = text
         editing = true
-        guard final else { issue = "已保留听到的部分，核对后再生成。"; return }
+        guard final else { problem = .notice("已保留听到的部分，核对后再生成。"); return }
         voice.clearMessage()
-        let capture = VoiceCapture(text)
-        if let reason = capture.issue { issue = reason; return }
+        save(VoiceCapture(text))
+    }
+
+    private func save(_ capture: VoiceCapture) {
+        if let reason = capture.issue { problem = .speech(reason); return }
         if step == .split, capture.count < 2 {
-            issue = "只听到一件事。试着用「然后」分开两件事。"
+            problem = .notice("只听到一件事。试着用「然后」分开两件事。")
             return
         }
         let result = workspace.storeCapture(capture)
         guard !result.isEmpty else {
-            issue = workspace.storageNotice ?? "时间已过，请换一个提醒时间。"
+            problem = .notice(workspace.storageNoticeKey ?? "时间已过，请换一个提醒时间。")
             return
         }
         saved[step] = result
@@ -113,14 +135,14 @@ final class GuideSession {
     func undo() {
         guard !closed, !busy, !receipt.isEmpty else { return }
         guard let count = workspace.undoCapture(receipt) else {
-            issue = workspace.storageNotice
+            problem = workspace.storageNoticeKey.map(EntryIssue.notice)
             return
         }
         let kept = receipt.count - count
         saved[step] = nil
         input = ""
         editing = false
-        if kept > 0 { issue = "已保留 \(kept) 张有变化的便签。" }
+        if kept > 0 { problem = .kept(kept) }
     }
 
     func finish() {
@@ -144,7 +166,7 @@ final class GuideWindow: NSWindow, NSWindowDelegate {
         session = GuideSession(workspace)
         super.init(contentRect: NSRect(origin: .zero, size: GuideView.size),
                    styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-        title = "Votely 新手引导"
+        title = L("Votely 新手引导")
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
         isReleasedWhenClosed = false

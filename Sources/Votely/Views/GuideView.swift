@@ -1,31 +1,31 @@
 import SwiftUI
 import VotelyCore
 
-private extension GuideStep {
+@MainActor private extension GuideStep {
     var title: String {
         switch self {
-        case .reminder: "说一句，\n到点提醒你。"
-        case .split: "一口气，\n记下三件事。"
-        case .stack: "看一眼，\n知道先做什么。"
-        case .menu: "随时收起，\n随时找回来。"
+        case .reminder: L("说一句，\n到点提醒你。")
+        case .split: L("一口气，\n记下三件事。")
+        case .stack: L("看一眼，\n知道先做什么。")
+        case .menu: L("随时收起，\n随时找回来。")
         }
     }
 
     var instruction: String {
         switch self {
-        case .reminder: "点麦克风，说出时间和要做的事。\n说完再点一下，便签就保存好了。"
-        case .split: "用「然后」或「最后」分开几件事。\n说完自动分成一叠，各自算时间。"
-        case .stack: "时间条越短，事情越近。点露出的纸边或用滚轮翻页，看看哪件最急。"
-        case .menu: "在菜单栏点声波图标，查看所有便签。按住 ⌥ 再点，就能收起或还原整个桌面。"
+        case .reminder: L("点麦克风，说出时间和要做的事。\n说完再点一下，便签就保存好了。")
+        case .split: L("用「然后」或「最后」分开几件事。\n说完自动分成一叠，各自算时间。")
+        case .stack: L("时间条越短，事情越近。点露出的纸边或用滚轮翻页，看看哪件最急。")
+        case .menu: L("在菜单栏点声波图标，查看所有便签。按住 ⌥ 再点，就能收起或还原整个桌面。")
         }
     }
 
     var detail: String {
         switch self {
-        case .reminder: "按住 ⌃⌥V 说话，松开保存"
-        case .split: "按 ⌃⌥N 也能打字记事"
-        case .stack: "按住顶部点阵摇散，长按再拖动叠回"
-        case .menu: "收起桌面后，到点照常提醒"
+        case .reminder: L("按住 ⌃⌥V 说话，松开保存")
+        case .split: L("按 ⌃⌥N 也能打字记事")
+        case .stack: L("按住顶部点阵摇散，长按再拖动叠回")
+        case .menu: L("收起桌面后，到点照常提醒")
         }
     }
 }
@@ -46,7 +46,11 @@ struct GuideView: View {
             HStack(spacing: 7) {
                 Mark(size: 18)
                 Text("Votely").font(.system(size: 15, weight: .semibold))
-            }.frame(height: 51)
+            }.frame(maxWidth: .infinity).frame(height: 51)
+            .overlay(alignment: .trailing) {
+                LanguagePicker(workspace: session.workspace)
+                    .frame(width: 121).padding(.trailing, 25)
+            }
             HStack(spacing: 24) {
                 introduction.frame(width: 284, alignment: .leading)
                 ZStack {
@@ -64,13 +68,13 @@ struct GuideView: View {
             Spacer()
             Rule().padding(.horizontal, 34)
             HStack(spacing: 12) {
-                Button(step == .menu ? "关闭引导" : "跳过引导") { end() }
+                Button(step == .menu ? L("关闭引导") : L("跳过引导")) { end() }
                     .buttonStyle(KeyStyle(kind: .quiet))
                     .foregroundStyle(Ink.muted)
                     .disabled(session.busy)
                 Spacer()
                 if step != .reminder {
-                    Button("上一步") { move(-1) }.buttonStyle(KeyStyle(kind: .quiet)).disabled(session.busy)
+                    Button(L("上一步")) { move(-1) }.buttonStyle(KeyStyle(kind: .quiet)).disabled(session.busy)
                 }
                 Button {
                     if step == .menu {
@@ -79,7 +83,7 @@ struct GuideView: View {
                     } else { move(1) }
                 } label: {
                     HStack(spacing: 9) {
-                        Text(step == .menu ? (session.workspace.desktopHidden ? "显示桌面便签" : "开始使用") : "下一步")
+                        Text(step == .menu ? (session.workspace.desktopHidden ? L("显示桌面便签") : L("开始使用")) : L("下一步"))
                         Image(systemName: step == .menu ? "checkmark" : "arrow.right")
                             .font(.system(size: 11, weight: .semibold))
                     }.frame(minWidth: 69)
@@ -94,7 +98,7 @@ struct GuideView: View {
         .frame(width: Self.size.width, height: Self.size.height)
         .foregroundStyle(Ink.text)
         .background(Ink.paper)
-        .environment(\.locale, Locale(identifier: "zh-Hans-CN"))
+        .environment(\.locale, AppLanguage.shared.locale)
     }
 
     private var introduction: some View {
@@ -106,7 +110,7 @@ struct GuideView: View {
                 }
                 Text("\(step.rawValue + 1) / 4").font(.system(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(Ink.muted).padding(.leading, 6)
-            }.accessibilityElement(children: .ignore).accessibilityLabel("第 \(step.rawValue + 1) 步，共四步")
+            }.accessibilityElement(children: .ignore).accessibilityLabel(L("第 %ld 步，共四步", step.rawValue + 1))
             VStack(alignment: .leading, spacing: 20) {
                 Text(step.title).font(.system(size: 32, weight: .semibold)).lineSpacing(4)
                     .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)

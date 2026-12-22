@@ -20,42 +20,42 @@ struct HubMenu: View {
 
     var body: some View {
         Menu {
-            Button("新建便签    ⌃⌥N") { workspace.compose() }
-            Button("全部便签") { workspace.showList() }
-            Button("已完成") { workspace.showList(.completed) }
+            Button(L("新建便签    ⌃⌥N")) { workspace.compose() }
+            Button(L("全部便签")) { workspace.showList() }
+            Button(L("已完成")) { workspace.showList(.completed) }
             if !workspace.board.shelved.isEmpty {
-                Button("已收起") { workspace.showList(.archive) }
+                Button(L("已收起")) { workspace.showList(.archive) }
             }
             if workspace.focusID != nil {
-                Button("退出专注") { workspace.setFocus(nil) }
+                Button(L("退出专注")) { workspace.setFocus(nil) }
             }
-            Button("新手引导…") { workspace.windows?.showGuide() }
+            Button(L("新手引导…")) { workspace.windows?.showGuide() }
                 .disabled(workspace.readError || workspace.voice.phase != .ready)
             if workspace.board.active.contains(where: { $0.example != nil }) {
-                Button("收起全部示例") { workspace.hideExamples() }
+                Button(L("收起全部示例")) { workspace.hideExamples() }
             } else {
-                Button("重看三张示例") { workspace.installExamplesIfNeeded(force: true) }
+                Button(L("重看三张示例")) { workspace.installExamplesIfNeeded(force: true) }
             }
             Divider()
             if workspace.page == .compose {
                 if let id = workspace.editor.draft.target, let original = workspace.board.note(id)?.original {
-                    Button("复制最初的原话") {
+                    Button(L("复制最初的原话")) {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(original, forType: .string)
                     }
                 }
                 if workspace.board.drafts[workspace.editor.draft.key] != nil {
-                    Button("放弃当前修改", role: .destructive) { workspace.discard() }
+                    Button(L("放弃当前修改"), role: .destructive) { workspace.discard() }
                 }
             }
-            Button("设置…") { workspace.windows?.showSettings() }.keyboardShortcut(",", modifiers: .command)
+            Button(L("设置…")) { workspace.windows?.showSettings() }.keyboardShortcut(",", modifiers: .command)
             Divider()
-            Button("退出 Votely") { NSApp.terminate(nil) }.keyboardShortcut("q")
+            Button(L("退出 Votely")) { NSApp.terminate(nil) }.keyboardShortcut("q")
         } label: {
             Image(systemName: "ellipsis.circle").font(.system(size: 15))
                 .foregroundStyle(Ink.muted).frame(width: 26, height: 26)
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .accessibilityLabel("更多选项").help("外观、数据与退出")
+            .accessibilityLabel(L("更多选项")).help(L("外观、数据与退出"))
     }
 }
 
@@ -82,26 +82,26 @@ private struct Library: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Text(completed ? "已完成" : archive ? "已收起" : "全部便签").font(.system(size: 16, weight: .semibold))
+                Text(completed ? L("已完成") : archive ? L("已收起") : L("全部便签")).font(.system(size: 16, weight: .semibold))
                 Text("\(source.count)").foregroundStyle(Ink.muted).monospacedDigit()
                 Spacer()
-                Tool(symbol: "mic", title: "口述新便签") {
+                Tool(symbol: "mic", title: L("口述新便签")) {
                     workspace.compose()
                     workspace.beginVoice()
                 }.disabled(workspace.readError)
-                Tool(symbol: "plus", title: hasDraft ? "继续草稿  ⌃⌥N" : "新建便签  ⌃⌥N") { workspace.compose() }
+                Tool(symbol: "plus", title: hasDraft ? L("继续草稿  ⌃⌥N") : L("新建便签  ⌃⌥N")) { workspace.compose() }
                     .disabled(workspace.readError)
                 HubMenu(workspace: workspace)
-                Tool(symbol: "xmark", title: "收起面板") { workspace.hide() }
+                Tool(symbol: "xmark", title: L("收起面板")) { workspace.hide() }
             }
             if !archive { DesktopControls(workspace: workspace) }
             if !archive, let version = workspace.availableVersion {
                 Button { workspace.updateService?.checkNow() } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "arrow.down.circle")
-                        Text("Votely \(version) 可用").fontWeight(.medium)
+                        Text(L("Votely %@ 可用", version)).fontWeight(.medium)
                         Spacer()
-                        Text("查看更新")
+                        Text(L("查看更新"))
                         Image(systemName: "chevron.right")
                     }.foregroundStyle(Ink.orange).font(.system(size: 12))
                         .frame(height: 23).contentShape(Rectangle())
@@ -120,9 +120,9 @@ private struct Library: View {
                 Button { workspace.setFocus(nil) } label: {
                     HStack {
                         Image(systemName: "moon.fill")
-                        Text("正在专注").fontWeight(.medium)
+                        Text(L("正在专注")).fontWeight(.medium)
                         Spacer()
-                        Text("显示全部便签").foregroundStyle(Ink.muted)
+                        Text(L("显示全部便签")).foregroundStyle(Ink.muted)
                     }.padding(.horizontal, 10).frame(height: 32)
                         .background(RoundedRectangle(cornerRadius: 8).fill(Ink.surface))
                 }.buttonStyle(.plain)
@@ -133,7 +133,7 @@ private struct Library: View {
                 } label: {
                     HStack {
                         Image(systemName: "square.and.pencil")
-                        Text("继续写草稿")
+                        Text(L("继续写草稿"))
                         Spacer()
                         Image(systemName: "chevron.right")
                     }.font(.system(size: 12)).foregroundStyle(Ink.muted)
@@ -144,7 +144,7 @@ private struct Library: View {
             if source.count >= 5 || !query.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Ink.muted)
-                    TextField("搜索便签", text: $query).textFieldStyle(.plain)
+                    TextField(L("搜索便签"), text: $query).textFieldStyle(.plain)
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain)
                     }
@@ -156,14 +156,14 @@ private struct Library: View {
                 VStack(spacing: 12) {
                     if query.isEmpty && !archive {
                         Mark()
-                        Text("桌面上还没有便签").font(.system(size: 15, weight: .medium))
-                        Text("按住 ⌃⌥V 口述，或用 ⌃⌥N 键入。").foregroundStyle(Ink.muted)
-                        Button("写一张便签") { workspace.compose() }.buttonStyle(KeyStyle(kind: .primary))
+                        Text(L("桌面上还没有便签")).font(.system(size: 15, weight: .medium))
+                        Text(L("按住 ⌃⌥V 口述，或用 ⌃⌥N 键入。")).foregroundStyle(Ink.muted)
+                        Button(L("写一张便签")) { workspace.compose() }.buttonStyle(KeyStyle(kind: .primary))
                             .disabled(workspace.readError)
                     } else {
                         Image(systemName: query.isEmpty ? (completed ? "checkmark.circle" : "archivebox") : "magnifyingglass")
                             .font(.system(size: 20)).foregroundStyle(completed ? Ink.done : Ink.muted)
-                        Text(query.isEmpty ? (completed ? "点便签上的「完成」，就会记录在这里" : "收起的便签会留在这里") : "没有找到相关便签")
+                        Text(query.isEmpty ? (completed ? L("点便签上的「完成」，就会记录在这里") : L("收起的便签会留在这里")) : L("没有找到相关便签"))
                             .foregroundStyle(Ink.muted)
                     }
                 }.frame(maxWidth: .infinity).frame(height: 174)
@@ -183,7 +183,7 @@ private struct Library: View {
                             ForEach(Note.Section.allCases, id: \.self) { section in
                                 let group = notes.filter { $0.section(at: workspace.now) == section }
                                 if !group.isEmpty {
-                                    Text(section.rawValue).font(.system(size: 12, weight: .medium))
+                                    Text(L(section.rawValue)).font(.system(size: 12, weight: .medium))
                                         .foregroundStyle(Ink.muted).padding(.leading, 9).padding(.top, 10).padding(.bottom, 5)
                                     rows(group.sorted { ($0.schedule.firstEvent ?? .distantFuture) < ($1.schedule.firstEvent ?? .distantFuture) })
                                 }
@@ -198,11 +198,11 @@ private struct Library: View {
                     HStack(spacing: 6) {
                         Image(systemName: archive ? "chevron.left" : "checkmark.circle.fill")
                             .foregroundStyle(archive ? Ink.muted : Ink.done)
-                        Text(archive ? "全部便签" : "已完成  \(workspace.board.completed.count)")
+                        Text(archive ? L("全部便签") : L("已完成  %ld", workspace.board.completed.count))
                     }
                 }.buttonStyle(.plain).foregroundStyle(Ink.muted)
                 Spacer()
-                Text("⌃⌥N 键入   ·   按住 ⌃⌥V 口述").foregroundStyle(Ink.muted).font(.system(size: 11.5))
+                Text(L("⌃⌥N 键入   ·   按住 ⌃⌥V 口述")).foregroundStyle(Ink.muted).font(.system(size: 11.5))
             }.padding(.vertical, 2)
         }.padding(.horizontal, 17).padding(.vertical, 15).frame(width: 396)
             .fixedSize(horizontal: false, vertical: true)
@@ -226,7 +226,7 @@ private struct LibraryRow: View {
             if archive {
                 Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "archivebox")
                     .font(.system(size: 16)).foregroundStyle(item.isCompleted ? Ink.done : Ink.muted)
-                    .frame(width: 22).accessibilityLabel(item.isCompleted ? "已完成" : "已收起")
+                    .frame(width: 22).accessibilityLabel(item.isCompleted ? L("已完成") : L("已收起"))
             } else {
                 CompleteButton(workspace: workspace, item: item)
             }
@@ -242,23 +242,23 @@ private struct LibraryRow: View {
                             .foregroundStyle(item.isCompleted && !expanded ? Ink.muted : Ink.text)
                         if !archive && item.isFloating { Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Ink.muted) }
                         if workspace.board.drafts[item.id.uuidString] != nil {
-                            Text("草稿").foregroundStyle(Ink.muted).font(.system(size: 11))
+                            Text(L("草稿")).foregroundStyle(Ink.muted).font(.system(size: 11))
                         }
                     }
                     if archive, let date = item.archivedAt {
-                        Text(Stamp.clock(date) + (item.isCompleted ? " 完成" : " 收起"))
+                        Text(Stamp.clock(date) + (item.isCompleted ? L(" 完成") : L(" 收起")))
                             .foregroundStyle(Ink.muted).font(.system(size: 12))
                     } else if item.schedule.anchor != nil {
                         ScheduleLine(plan: item.schedule, now: workspace.now)
                     } else if item.pendingReason != nil {
-                        Text("时间待确认").foregroundStyle(Ink.muted).font(.system(size: 12))
+                        Text(L("时间待确认")).foregroundStyle(Ink.muted).font(.system(size: 12))
                     }
                 }.frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).contentShape(Rectangle())
-            }.buttonStyle(.plain).help(archive ? (expanded ? "收起全文" : "查看全文") : "查看桌面便签")
+            }.buttonStyle(.plain).help(archive ? (expanded ? L("收起全文") : L("查看全文")) : L("查看桌面便签"))
             if archive {
-                Button("恢复") { workspace.restore(item.id) }.buttonStyle(KeyStyle(compact: true))
+                Button(L("恢复")) { workspace.restore(item.id) }.buttonStyle(KeyStyle(compact: true))
             } else {
-                Tool(symbol: "pencil", title: "编辑便签") { workspace.compose(item.id) }
+                Tool(symbol: "pencil", title: L("编辑便签")) { workspace.compose(item.id) }
             }
         }
         .padding(.horizontal, 7)
@@ -266,17 +266,17 @@ private struct LibraryRow: View {
         .background(RoundedRectangle(cornerRadius: 9).fill(hover ? Ink.surface : .clear))
         .onHover { hover = $0 }
         .contextMenu {
-            Button("复制文字") {
+            Button(L("复制文字")) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(item.text, forType: .string)
             }
             if !archive {
-                Button(workspace.focusID == item.id ? "退出专注" : "只看这一张") {
+                Button(workspace.focusID == item.id ? L("退出专注") : L("只看这一张")) {
                     workspace.setFocus(workspace.focusID == item.id ? nil : item.id)
                     workspace.hide()
                 }
-                Button("完成") { workspace.complete(item.id) }
-                Button("仅收起") { workspace.archive(item.id) }
+                Button(L("完成")) { workspace.complete(item.id) }
+                Button(L("仅收起")) { workspace.archive(item.id) }
             }
         }
     }
@@ -287,23 +287,23 @@ private struct DesktopControls: View {
     var body: some View {
         HStack(spacing: 5) {
             Button { workspace.setDesktopHidden(!workspace.desktopHidden) } label: {
-                Label(workspace.desktopHidden ? "显示便签" : "收起便签",
+                Label(workspace.desktopHidden ? L("显示便签") : L("收起便签"),
                       systemImage: workspace.desktopHidden ? "eye" : "eye.slash")
                     .frame(maxWidth: .infinity)
             }
-            .help("按住 ⌥ 点菜单栏图标也可切换，不会停止提醒")
+            .help(L("按住 ⌥ 点菜单栏图标也可切换，不会停止提醒"))
             Divider().frame(height: 15)
             Button { workspace.alwaysOnTop.toggle() } label: {
                 HStack(spacing: 6) {
                     Image(systemName: workspace.alwaysOnTop ? "pin.fill" : "pin")
                         .foregroundStyle(workspace.alwaysOnTop ? Ink.orange : Ink.muted)
-                    Text("全部置顶")
-                    Text(workspace.alwaysOnTop ? "开" : "关").font(.system(size: 11, weight: .semibold))
+                    Text(L("全部置顶"))
+                    Text(workspace.alwaysOnTop ? L("开") : L("关")).font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(workspace.alwaysOnTop ? Ink.orange : Ink.muted)
                 }.frame(maxWidth: .infinity)
-            }.help(workspace.alwaysOnTop ? "关闭全部置顶，保留单张图钉" : "把桌面便签置于其他窗口上方")
+            }.help(workspace.alwaysOnTop ? L("关闭全部置顶，保留单张图钉") : L("把桌面便签置于其他窗口上方"))
             Divider().frame(height: 15)
-            Tool(symbol: "gearshape", title: "设置  ⌘,") { workspace.windows?.showSettings() }
+            Tool(symbol: "gearshape", title: L("设置  ⌘,")) { workspace.windows?.showSettings() }
                 .padding(.horizontal, 6)
         }
         .buttonStyle(KeyStyle(kind: .quiet, compact: true))

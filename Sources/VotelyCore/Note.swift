@@ -53,25 +53,30 @@ public struct Schedule: Equatable, Codable, Sendable {
              : firstEvent.timeIntervalSince(now) <= 86400 ? .today : .distant
     }
 
-    public func status(at now: Date) -> String? {
+    public func status(at now: Date, language: DisplayLanguage = .chinese) -> String? {
         guard let anchor else { return nil }
         let seconds = anchor.timeIntervalSince(now)
         if seconds <= 0 {
-            if deadline == nil { return "提醒时间已到" }
-            if seconds > -60 { return "现在截止" }
-            return "已逾期 " + Self.distance(-seconds, roundingUp: false)
+            if deadline == nil { return language == .english ? "Reminder due" : "提醒时间已到" }
+            if seconds > -60 { return language == .english ? "Due now" : "现在截止" }
+            let late = Self.distance(-seconds, roundingUp: false, language: language)
+            return language == .english ? "\(late) overdue" : "已逾期 " + late
         }
-        return "还剩 " + Self.distance(seconds)
+        let left = Self.distance(seconds, language: language)
+        return language == .english ? "\(left) left" : "还剩 " + left
     }
 
-    public static func distance(_ seconds: TimeInterval, roundingUp: Bool = true) -> String {
+    public static func distance(_ seconds: TimeInterval, roundingUp: Bool = true,
+                                language: DisplayLanguage = .chinese) -> String {
         let minutes = max(1, Int((seconds / 60).rounded(roundingUp ? .up : .down)))
-        if minutes < 60 { return "\(minutes) 分钟" }
+        let en = language == .english
+        if minutes < 60 { return "\(minutes)" + (en ? "m" : " 分钟") }
         let hours = minutes / 60
+        let hour = en ? "h" : " 小时"
         if hours >= 24 {
-            return "\(hours / 24) 天" + (hours % 24 > 0 ? " \(hours % 24) 小时" : "")
+            return "\(hours / 24)" + (en ? "d" : " 天") + (hours % 24 > 0 ? " \(hours % 24)" + hour : "")
         }
-        return "\(hours) 小时" + (minutes % 60 > 0 ? " \(minutes % 60) 分" : "")
+        return "\(hours)" + hour + (minutes % 60 > 0 ? " \(minutes % 60)" + (en ? "m" : " 分") : "")
     }
 }
 

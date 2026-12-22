@@ -10,9 +10,9 @@ struct SplitEditor: View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 8) {
                 Image(systemName: "square.stack")
-                Text("拆成 \(parts.count) 张待办").font(.system(size: 15, weight: .semibold))
+                Text(L("拆成 %ld 张待办", parts.count)).font(.system(size: 15, weight: .semibold))
                 Spacer()
-                Text("每行一张，可直接修改").foregroundStyle(Ink.muted).font(.system(size: 12))
+                Text(L("每行一张，可直接修改")).foregroundStyle(Ink.muted).font(.system(size: 12))
             }
             Rule()
             ScrollView {
@@ -24,13 +24,13 @@ struct SplitEditor: View {
                                 .font(.system(size: 12, weight: .medium, design: .monospaced))
                                 .foregroundStyle(Ink.muted).padding(.top, 3)
                             VStack(alignment: .leading, spacing: 6) {
-                                TextField("待办内容", text: row(index), axis: .vertical)
+                                TextField(L("待办内容"), text: row(index), axis: .vertical)
                                     .textFieldStyle(.plain).font(.system(size: 15, weight: .medium))
-                                    .lineLimit(1...3).accessibilityLabel("第 \(index + 1) 张")
+                                    .lineLimit(1...3).accessibilityLabel(L("第 %ld 张", index + 1))
                                 if parsed.schedule.anchor != nil {
                                     ScheduleLine(plan: parsed.schedule, now: workspace.now)
                                 } else if parsed.caution != nil {
-                                    Text("时间待确认，先保留原话").font(.system(size: 12)).foregroundStyle(Ink.orange)
+                                    Text(L("时间待确认，先保留原话")).font(.system(size: 12)).foregroundStyle(Ink.orange)
                                 }
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -44,12 +44,12 @@ struct SplitEditor: View {
             }
             Rule()
             HStack {
-                Button("保留原文") { editor.cancelSplit() }.buttonStyle(KeyStyle(kind: .quiet))
-                    .help("返回最初的原文，放弃本次拆分的修改")
+                Button(L("保留原文")) { editor.cancelSplit() }.buttonStyle(KeyStyle(kind: .quiet))
+                    .help(L("返回最初的原文，放弃本次拆分的修改"))
                 Spacer()
-                Button("保存 \(parts.count) 张") { workspace.save(editor) }
+                Button(L("保存 %ld 张", parts.count)) { workspace.save(editor) }
                     .disabled(parts.count < 2 || parts.contains { $0.text.isEmpty })
-                    .buttonStyle(KeyStyle(kind: .primary)).help("保存到桌面  ⌘↩")
+                    .buttonStyle(KeyStyle(kind: .primary)).help(L("保存到桌面  ⌘↩"))
             }
         }
     }

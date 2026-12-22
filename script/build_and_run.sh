@@ -3,8 +3,8 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 MODE="${1:-run}"
 case "$MODE" in
-    run|--build-checks|--verify|--debug|--logs|--telemetry|--build|--smoke|--check-stack|--check-paper|--check-wheel|--check-controls|--check-minute|--check-guide) ;;
-    *) echo "usage: $0 [--build|--build-checks|--verify|--smoke|--check-stack|--check-paper|--check-wheel|--check-controls|--check-minute|--check-guide|--debug|--logs|--telemetry]" >&2; exit 2 ;;
+    run|--build-checks|--verify|--debug|--logs|--telemetry|--build|--smoke|--check-stack|--check-paper|--check-wheel|--check-controls|--check-minute|--check-guide|--check-english) ;;
+    *) echo "usage: $0 [--build|--build-checks|--verify|--smoke|--check-stack|--check-paper|--check-wheel|--check-controls|--check-minute|--check-guide|--check-english|--debug|--logs|--telemetry]" >&2; exit 2 ;;
 esac
 CONFIG="${CONFIGURATION:-debug}"
 APP="$PWD/dist/Votely.app"
@@ -35,6 +35,9 @@ SPARKLE=".build/artifacts/sparkle/Sparkle"
 /bin/cp "$SPARKLE/LICENSE" "$CONTENTS/Resources/Sparkle-LICENSE"
 /usr/bin/install -m 755 "$BUILD/Votely" "$BIN"
 /bin/cp Resources/Info.plist "$CONTENTS/Info.plist"
+/usr/bin/plutil -lint Resources/en.lproj/Localizable.strings Resources/en.lproj/InfoPlist.strings Resources/zh-Hans.lproj/InfoPlist.strings
+/usr/bin/ditto Resources/en.lproj "$CONTENTS/Resources/en.lproj"
+/usr/bin/ditto Resources/zh-Hans.lproj "$CONTENTS/Resources/zh-Hans.lproj"
 if [[ $APP == "$PWD/.build/Checks/Votely.app" ]]; then
     /usr/bin/plutil -replace CFBundleIdentifier -string io.github.HectorGao.Votely.Checks "$CONTENTS/Info.plist"
 fi
@@ -71,7 +74,8 @@ case "$MODE" in
                 /usr/bin/say -v Tingting -o "$QA/list.aiff" '十分钟后提醒我取快递，然后买牛奶，最后写周报。'
             fi
         fi
-        /usr/bin/open -n -W "$APP" --env "VOTELY_CHECK_MODE=$MODE" --args --smoke "$QA"
+        /usr/bin/open -n -W "$APP" --env "VOTELY_CHECK_MODE=$MODE" \
+            --env "VOTELY_CHECK_LANGUAGE=${VOTELY_CHECK_LANGUAGE:-zh-Hans}" --args --smoke "$QA"
         cat "$QA/result.txt"
         grep -q "^PASS$" "$QA/result.txt"
         ;;

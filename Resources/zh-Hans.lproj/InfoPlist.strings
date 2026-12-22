@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "你开始口述后，Votely 才使用麦克风，在这台 Mac 上把语音转成便签。不会保存录音。";
+"NSSpeechRecognitionUsageDescription" = "将你说的普通话在这台 Mac 上转成便签文字。";

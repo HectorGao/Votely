@@ -44,7 +44,7 @@ private struct PaperHost: View {
         }
         .overlay {
             if sizing.resizingID == face.note.id {
-                Text("全部便签  \(sizing.percent)%").font(.system(size: 12, weight: .medium))
+                Text(L("全部便签  %ld%%", sizing.percent)).font(.system(size: 12, weight: .medium))
                     .monospacedDigit().padding(.horizontal, 12).padding(.vertical, 7)
                     .foregroundStyle(Ink.paper).background(Capsule().fill(Ink.text))
                     .allowsHitTesting(false).transition(.opacity)

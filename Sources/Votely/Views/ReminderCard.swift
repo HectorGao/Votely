@@ -19,11 +19,11 @@ struct ReminderCard: View {
                 VStack(alignment: .leading, spacing: 13) {
                     HStack(spacing: 8) {
                         Image(systemName: "bell.badge.fill")
-                        Text(preview ? "测试提醒" : "到点提醒").fontWeight(.semibold)
+                        Text(preview ? L("测试提醒") : L("到点提醒")).fontWeight(.semibold)
                         Text(Stamp.name(fire, now: workspace.now, today: true)).monospacedDigit()
                         Spacer()
-                        if count > 1 { Text("还有 \(count - 1) 条").foregroundStyle(Ink.muted) }
-                        Tool(symbol: "xmark", title: "关闭提醒") {
+                        if count > 1 { Text(L("还有 %ld 条", count - 1)).foregroundStyle(Ink.muted) }
+                        Tool(symbol: "xmark", title: L("关闭提醒")) {
                             dismiss(fire)
                         }
                     }.foregroundStyle(Ink.wine).font(.system(size: 12, weight: .medium))
@@ -31,24 +31,26 @@ struct ReminderCard: View {
                         dismiss(fire)
                         if !preview { workspace.reveal(note.id) }
                     } label: {
-                        Text(note.text).lineLimit(3).multilineTextAlignment(.leading)
+                        Text(preview ? L("喝口水，休息一下") : note.text).lineLimit(3).multilineTextAlignment(.leading)
                             .font(.system(size: 19, weight: .semibold)).lineSpacing(3)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain).help(preview ? "关闭测试提醒" : "显示这张便签")
+                    }.buttonStyle(.plain).help(preview ? L("关闭测试提醒") : L("显示这张便签"))
                     if let due = note.schedule.deadline, due > workspace.now, due.timeIntervalSince(workspace.now) < 600 {
-                        Text("推迟 10 分钟将晚于截止时间").foregroundStyle(Ink.wine).font(.system(size: 12))
+                        Text(L("推迟 10 分钟将晚于截止时间")).foregroundStyle(Ink.wine).font(.system(size: 12))
                     }
                     HStack(spacing: 8) {
                         if preview {
-                            Text("仅作演示，不会新增便签").foregroundStyle(Ink.muted).font(.system(size: 12))
+                            Text(L("仅作演示，不会新增便签")).foregroundStyle(Ink.muted).font(.system(size: 12))
                             Spacer()
-                            Button("知道了") { dismiss(fire) }.buttonStyle(KeyStyle(kind: .primary))
+                            Button(L("知道了")) { dismiss(fire) }.buttonStyle(KeyStyle(kind: .primary))
                         } else {
-                            Button("知道了") { dismiss(fire) }.buttonStyle(KeyStyle(kind: .quiet))
-                            Spacer()
-                            Button("10 分钟后") { workspace.snooze(note.id) }.buttonStyle(KeyStyle())
-                            Button(note.schedule.repetition == nil ? "完成" : "完成本次") { workspace.complete(note.id) }
-                                .buttonStyle(KeyStyle(kind: .primary))
+                            Button(L("知道了")) { dismiss(fire) }
+                                .buttonStyle(KeyStyle(kind: .quiet))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button(L("10 分钟后提醒")) { workspace.snooze(note.id) }
+                                .buttonStyle(KeyStyle()).fixedSize()
+                            Button(note.schedule.repetition == nil ? L("完成") : L("完成本次")) { workspace.complete(note.id) }
+                                .buttonStyle(KeyStyle(kind: .primary)).fixedSize()
                         }
                     }.padding(.top, 4)
                 }.padding(.horizontal, 17).padding(.vertical, 15).frame(width: 356)
@@ -68,7 +70,7 @@ struct InlinePaper: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 7) {
                     Image(systemName: "pencil.line").foregroundStyle(Ink.orange)
-                    Text("编辑便签").fontWeight(.medium)
+                    Text(L("编辑便签")).fontWeight(.medium)
                     Spacer()
                     if let time = editor.draft.inlineReminder(for: note, now: workspace.now)?.schedule {
                         Label(Stamp.reminder(time, now: workspace.now), systemImage: "bell")
@@ -81,15 +83,15 @@ struct InlinePaper: View {
                     .scrollContentBackground(.hidden)
                     .font(.system(size: 17, weight: .medium)).lineSpacing(4)
                     .padding(.horizontal, -5).frame(height: 108).focused($hasFocus)
-                    .accessibilityLabel("在桌面修改便签")
+                    .accessibilityLabel(L("在桌面修改便签"))
                 if let error = editor.issue ?? workspace.storageNotice {
                     Text(error).foregroundStyle(Ink.wine).font(.system(size: 12))
                 }
                 HStack(spacing: 7) {
-                    Text("⌘↩ 保存").font(.system(size: 12)).foregroundStyle(Ink.muted)
+                    Text(L("⌘↩ 保存")).font(.system(size: 12)).foregroundStyle(Ink.muted)
                     Spacer()
-                    Button("取消") { workspace.finishInline(cancel: true) }.buttonStyle(KeyStyle(kind: .quiet))
-                    Button("保存") { workspace.finishInline() }.buttonStyle(KeyStyle(kind: .primary))
+                    Button(L("取消")) { workspace.finishInline(cancel: true) }.buttonStyle(KeyStyle(kind: .quiet))
+                    Button(L("保存")) { workspace.finishInline() }.buttonStyle(KeyStyle(kind: .primary))
                 }
             }
             .padding(.horizontal, 18).padding(.vertical, 16).frame(width: DesktopCard.width)

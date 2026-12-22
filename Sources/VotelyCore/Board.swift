@@ -370,6 +370,16 @@ public struct Board: Codable, Equatable, Sendable {
         "摇散，再按你的顺序叠好\n滚动翻页。按住正文快速来回摇动可散开。长按片刻，再拖到其他便签上，停一下就能逐张带走。"
     ]
 
+    /// Only the three built-in samples can be relabeled. Any edit or pending
+    /// draft makes the text personal, even if it matches a sample verbatim.
+    public mutating func localizeExamples(_ labels: [String]) {
+        for i in notes.indices {
+            guard let slot = notes[i].example, labels.indices.contains(slot),
+                  drafts[notes[i].id.uuidString] == nil else { continue }
+            notes[i].text = labels[slot]
+        }
+    }
+
     /// Sample cards are isolated from personal stacks. Reuse each slot on
     /// reinstall and keep drafts intact, including an unsaved edit to a sample.
     public mutating func showExamples(installation: String, at point: CGPoint, now: Date, force: Bool = false) {

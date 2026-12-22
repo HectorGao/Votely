@@ -38,7 +38,7 @@ struct GuideCaptureView: View {
                         .onChange(of: voice.transcript) { _, _ in proxy.scrollTo(1, anchor: .bottom) }
                     }.frame(height: 86)
                 } else {
-                    Text(recording ? "正在听，可以说" : "试着说").foregroundStyle(Ink.muted)
+                    Text(recording ? L("正在听，可以说") : L("试着说")).foregroundStyle(Ink.muted)
                     Text(example.replacingOccurrences(of: "，然后", with: "，\n然后"))
                         .font(.system(size: session.step == .reminder ? 22 : 19, weight: .semibold))
                         .multilineTextAlignment(.center).lineSpacing(5)
@@ -66,7 +66,7 @@ struct GuideCaptureView: View {
                 }.frame(width: 76, height: 76).contentShape(Circle())
             }
             .buttonStyle(.plain).disabled(session.busy && !recording)
-            .accessibilityLabel(recording ? "结束口述并生成便签" : "开始口述")
+            .accessibilityLabel(recording ? L("结束口述并生成便签") : L("开始口述"))
             .background {
                 if recording {
                     VoiceLevel(level: voice.level).frame(width: 238, height: 50)
@@ -75,12 +75,12 @@ struct GuideCaptureView: View {
             Text(status).font(.system(size: 13, weight: .medium)).padding(.top, 9)
             Spacer(minLength: 8)
             if session.busy {
-                Button(voice.phase == .downloading ? "取消安装" : "取消口述", action: session.cancelRecording).buttonStyle(KeyStyle(kind: .quiet))
+                Button(voice.phase == .downloading ? L("取消安装") : L("取消口述"), action: session.cancelRecording).buttonStyle(KeyStyle(kind: .quiet))
             } else {
                 HStack(spacing: 12) {
-                    Button("用示例生成") { session.receive(example, final: true) }
+                    Button(L("用示例生成"), action: session.useExample)
                     Rectangle().fill(Ink.muted.opacity(0.36)).frame(width: 1, height: 13)
-                    Button("自己输入", action: session.toggleText)
+                    Button(L("自己输入"), action: session.toggleText)
                     remedy
                 }
                 .buttonStyle(.plain)
@@ -95,38 +95,39 @@ struct GuideCaptureView: View {
     @ViewBuilder private var remedy: some View {
         switch voice.remedy {
         case .model:
-            Button("安装语音资源", action: voice.installModel)
+            Button(L("安装语音资源"), action: voice.installModel)
         case .microphone:
-            Button("麦克风权限") { session.workspace.settings(.microphone) }
+            Button(L("麦克风权限")) { session.workspace.settings(.microphone) }
         case .none: EmptyView()
         }
     }
 
     private var status: String {
         switch voice.phase {
-        case .ready: "点按开始口述"
-        case .listening: "点按结束并生成"
-        case .preparing: "正在准备麦克风…"
-        case .finishing: "正在整理文字…"
-        case .downloading: "正在安装中文语音资源…"
+        case .ready: L("点按开始口述")
+        case .listening: L("点按结束并生成")
+        case .preparing: L("正在准备麦克风…")
+        case .finishing: L("正在整理文字…")
+        case .downloading: L("正在安装中文语音资源…")
         }
     }
 
     private var textEntry: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("输入或修改这句话").font(.system(size: 16, weight: .semibold))
-            TextField(example, text: $session.input, axis: .vertical)
+            Text(L("输入或修改这句话")).font(.system(size: 16, weight: .semibold))
+            TextField(AppLanguage.shared.current == .english ? L("用普通话输入可自动识别时间") : example,
+                      text: $session.input, axis: .vertical)
                 .font(.system(size: 17)).textFieldStyle(.plain)
                 .lineLimit(4...5).lineSpacing(5)
                 .focused($keyboard)
                 .padding(13).background(Ink.paper, in: RoundedRectangle(cornerRadius: 11))
-                .accessibilityLabel("试用文字")
+                .accessibilityLabel(L("试用文字"))
             feedback
             Spacer(minLength: 0)
             HStack {
-                Button("返回口述", action: session.toggleText).buttonStyle(KeyStyle(kind: .quiet))
+                Button(L("返回口述"), action: session.toggleText).buttonStyle(KeyStyle(kind: .quiet))
                 Spacer()
-                Button("生成便签") { session.receive(session.input, final: true) }
+                Button(L("生成便签")) { session.receive(session.input, final: true) }
                     .buttonStyle(KeyStyle(kind: .primary)).keyboardShortcut(.return, modifiers: .command)
                     .disabled(session.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -138,7 +139,7 @@ struct GuideCaptureView: View {
             if let message = voice.message ?? session.issue {
                 Text(message).lineLimit(3).fixedSize(horizontal: false, vertical: true).foregroundStyle(Ink.wine)
             }
-            Text("会创建真实便签和提醒，可在这一步撤销。").foregroundStyle(Ink.muted)
+            Text(L("会创建真实便签和提醒，可在这一步撤销。")).foregroundStyle(Ink.muted)
         }.font(.system(size: 12)).padding(.top, 5)
     }
 }
@@ -168,7 +169,7 @@ private struct GuideReceipt: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Label(notes.count > 1 ? "已拆成 \(notes.count) 张便签" : "便签已保存", systemImage: "checkmark.circle.fill")
+            Label(notes.count > 1 ? L("已拆成 %ld 张便签", notes.count) : L("便签已保存"), systemImage: "checkmark.circle.fill")
                 .font(.system(size: 15, weight: .semibold)).foregroundStyle(Ink.done)
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 ScrollView {
@@ -185,21 +186,21 @@ private struct GuideReceipt: View {
             Text(hint).font(.system(size: 12)).foregroundStyle(Ink.muted).lineLimit(2)
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             Button { session.undo() } label: {
-                Label("撤销这次生成", systemImage: "arrow.uturn.backward")
+                Label(L("撤销这次生成"), systemImage: "arrow.uturn.backward")
             }.buttonStyle(KeyStyle(kind: .quiet))
         }
     }
 
     private var hint: String {
         if let issue = session.issue { return issue }
-        if !notes.contains(where: \.active) { return "已处理，可在菜单栏中回看。" }
+        if !notes.contains(where: \.active) { return L("已处理，可在菜单栏中回看。") }
         if notes.contains(where: { $0.schedule.reminder != nil }) {
-            if !workspace.reminderCards { return "提醒卡已关闭，请确认系统通知已开启。" }
-            if workspace.desktopHidden { return "桌面已收起，Votely 运行时仍会提醒。" }
-            return "可以继续下一步，Votely 运行时到点会弹出提醒卡。"
+            if !workspace.reminderCards { return L("提醒卡已关闭，请确认系统通知已开启。") }
+            if workspace.desktopHidden { return L("桌面已收起，Votely 运行时仍会提醒。") }
+            return L("可以继续下一步，Votely 运行时到点会弹出提醒卡。")
         }
-        if notes.contains(where: { $0.schedule.deadline != nil }) { return "只设截止时间会变色，设置提醒才会弹卡。" }
-        return "没有设置提醒。点便签上的时钟可以补上时间。"
+        if notes.contains(where: { $0.schedule.deadline != nil }) { return L("只设截止时间会变色，设置提醒才会弹卡。") }
+        return L("没有设置提醒。点便签上的时钟可以补上时间。")
     }
 
     private func row(_ note: Note, now: Date) -> some View {
@@ -209,13 +210,13 @@ private struct GuideReceipt: View {
                 Text(note.title).font(.system(size: single ? 24 : 15, weight: .semibold))
                     .strikethrough(note.isCompleted).lineLimit(single ? 2 : 1)
                 if !note.active {
-                    Text(note.isCompleted ? "已完成" : "已收起").foregroundStyle(Ink.done)
+                    Text(note.isCompleted ? L("已完成") : L("已收起")).foregroundStyle(Ink.done)
                 } else if let countdown = Countdown(note: note, at: now) {
                     HStack(spacing: 6) {
                         Image(systemName: countdown.isReminder ? "bell" : "clock")
                         Text(Stamp.edge(note, now: now)).lineLimit(1)
                         Spacer()
-                        Text(countdown.label).fontWeight(.medium)
+                        Text(countdown.label(in: AppLanguage.shared.current)).fontWeight(.medium)
                     }.monospacedDigit().foregroundStyle(Ink.tone(note.edgeSignal(at: now)))
                         .font(.system(size: single ? 14 : 12))
                 }

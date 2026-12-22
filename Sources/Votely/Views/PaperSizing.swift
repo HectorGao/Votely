@@ -74,13 +74,12 @@ struct ResizeCorner: NSViewRepresentable {
     let noteID: UUID
 
     func makeNSView(context: Context) -> Corner {
-        let view = Corner()
-        view.toolTip = "拖动调整全部便签大小，双击恢复 100%"
-        view.setAccessibilityLabel("调整全部便签大小")
-        return view
+        Corner()
     }
 
     func updateNSView(_ view: Corner, context: Context) {
+        view.toolTip = L("拖动调整全部便签大小，双击恢复 100%")
+        view.setAccessibilityLabel(L("调整全部便签大小"))
         view.workspace = workspace
         view.noteID = noteID
     }

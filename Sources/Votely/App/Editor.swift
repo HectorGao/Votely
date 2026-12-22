@@ -10,13 +10,14 @@ final class Editor: Identifiable {
     var draft: Draft {
         didSet {
             if oldValue != draft {
-                issue = nil
+                problem = nil
                 changed?(draft)
             }
         }
     }
     var timing = false
-    var issue: String?
+    var problem: EntryIssue?
+    var issue: String? { problem?.message }
     var focus = UUID()
     @ObservationIgnored var changed: ((Draft) -> Void)?
     @ObservationIgnored private var beforeTiming: Schedule?
@@ -103,11 +104,11 @@ final class Editor: Identifiable {
 
     func validate(now: Date, previous: Schedule?) -> Bool {
         if draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            issue = "先写下一句话，或点麦克风口述。"
+            problem = .notice("先写下一句话，或点麦克风口述。")
             return false
         }
         if let reminder = schedule.reminder, reminder <= now, reminder != previous?.reminder {
-            issue = "提醒时间已过，点时钟改期或取消提醒。"
+            problem = .notice("提醒时间已过，点时钟改期或取消提醒。")
             return false
         }
         return true

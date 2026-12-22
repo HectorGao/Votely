@@ -66,11 +66,19 @@ extension Draft {
 }
 
 
+/// Keep context separate from the reason so the UI can translate the whole
+/// message without trying to parse an already formatted sentence.
+public struct SpeechIssue: Sendable, Equatable {
+    public let reason: String
+    public var task: Int? = nil
+    public var keptTime = false
+}
+
 /// Parse all clauses against one clock. A single uncertain row keeps the
 /// entire utterance available to edit, without leaving partial alarms behind.
 public struct VoiceCapture: Sendable {
     public let draft: Draft
-    public let issue: String?
+    public let issue: SpeechIssue?
     public var count: Int { draft.splitRows?.count ?? 1 }
 
     public init(_ text: String, now: Date = Date(), calendar: Calendar = .current) {
@@ -82,21 +90,34 @@ public struct VoiceCapture: Sendable {
         let parts = rows.isEmpty ? [draft] : draft.splitParts()
         for (index, part) in parts.enumerated() {
             let parsed = part.resolved(calendar: calendar)
-            let prefix = rows.isEmpty ? "" : "第 \(index + 1) 件事，"
+            let number = rows.isEmpty ? nil : index + 1
             if let reason = parsed.caution {
-                issue = prefix + (parsed.choices.isEmpty ? reason : "请说清上午或下午。")
+                issue = SpeechIssue(reason: parsed.choices.isEmpty ? reason : "请说清上午或下午。", task: number)
                 return
             }
             if parsed.timeOnly || !parsed.text.contains(where: { $0.isLetter || $0.isNumber }) {
-                issue = prefix + "请补充要做的事。"
+                issue = SpeechIssue(reason: "请补充要做的事。", task: number)
                 return
             }
             if !rows.isEmpty, parsed.schedule.anchor == nil,
                TaskSplitter.action.firstMatch(in: parsed.text, range: NSRange(parsed.text.startIndex..., in: parsed.text)) == nil {
-                issue = prefix + "请用动作开头，例如「取快递」。"
+                issue = SpeechIssue(reason: "请用动作开头，例如「取快递」。", task: number)
                 return
             }
         }
+        issue = nil
+    }
+
+    /// A translated tour preset is already structured. It uses the same
+    /// save, scheduling and undo transaction as a successful dictation.
+    public init?(exampleTasks: [String], firstReminder: Date, now: Date = Date()) {
+        guard (1...12).contains(exampleTasks.count), firstReminder > now,
+              exampleTasks.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return nil }
+        var draft = Draft(now: now)
+        draft.text = exampleTasks.joined(separator: "\n")
+        draft.customSchedule = Schedule(reminder: firstReminder)
+        if exampleTasks.count > 1 { draft.splitRows = exampleTasks }
+        self.draft = draft
         issue = nil
     }
 }
