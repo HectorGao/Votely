@@ -25,18 +25,20 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
     private Button micButton, timeButton;
     private Border timing;
     private bool literal;
+    private bool clockOpen;
     internal TextBox Input { get; private set; }
     internal WhenEditor Clock { get; private set; }
     internal Button SaveButton { get; private set; }
     internal MenuItem DeleteItem { get; private set; }
     internal Button UndoButton { get; private set; }
     public bool Recording => voice.Busy;
+    internal string CaptureStatus => status?.Text;
     private Board Data => session.Data;
 
     public HubWindow(Session app) : base(402, "Votely")
     {
         session = app;
-        voice = new Dictation(Dispatcher);
+        voice = new Dictation(Dispatcher, !app.Testing);
         Topmost = true;
         Closing += (_, e) =>
         {
@@ -82,9 +84,22 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
     internal bool PersistDraft()
     {
         draftDelay.Stop();
-        if (page != Page.Compose || Input == null || Data.Draft == Input.Text) return true;
+        if (page != Page.Compose || Input == null) return true;
         string value = Input.Text;
-        return session.Commit(b => b.Draft = value, false);
+        var savedTime = !string.IsNullOrWhiteSpace(value) ? Clock?.Snapshot() : null;
+        if (Clock != null && savedTime == null && !string.IsNullOrWhiteSpace(value))
+        {
+            status.Text = T("请核对日期和时间后再收起。","Check the date and time before closing.");
+            Refit();
+            return false;
+        }
+        if (Data.Draft == value && Data.KeepOriginal == literal && Data.DraftClock == null && savedTime == null) return true;
+        return session.Commit(b =>
+        {
+            b.Draft = value;
+            b.DraftClock = savedTime;
+            b.KeepOriginal = literal;
+        }, false);
     }
 
     private bool Leave()
@@ -243,18 +258,19 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
         }
         if (!Leave()) return;
         page = Page.Compose;
-        Clock = null;
-        literal = false;
+        Clock = Data.DraftClock != null ? new WhenEditor(Data.DraftClock) : null;
+        clockOpen = Clock != null;
+        literal = Data.KeepOriginal;
         status = Text("", 12, Muted);
         Input = Field(Data.Draft, T("便签正文","Note text"), 4);
         preview = Stack();
-        timing = new Border();
+        timing = new Border { Child = Clock?.View };
         micButton = Icon("mic", T("开始普通话口述","Dictate in Mandarin"), () => { if (Recording) EndVoice(); else StartVoice(false); });
         timeButton = Icon("clock", T("设置时间","Set time"), ToggleClock);
         SaveButton = Hint(Btn(T("钉在桌面","Pin to desktop"), Save, true), T("保存  Ctrl + Enter", "Save  Ctrl + Enter"));
         var content = Stack(Header(T("新建便签","New note"), Icon("list", T("全部便签", "All notes"), () => Open())), Gap(10), Input,
             Gap(9), status, preview, timing, Gap(10),
-            Row(H(micButton, timeButton), H(Btn(T("取消","Cancel"), HidePanel, quiet: true), SaveButton)));
+            Row(H(micButton, timeButton), H(Btn(T("收起","Close"), HidePanel, quiet: true), SaveButton)));
         Input.TextChanged += (_, _) =>
         {
             literal = false;
@@ -281,7 +297,19 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
         preview.Children.Clear();
         if (Input == null) return;
         SaveButton.IsEnabled = !Recording && !string.IsNullOrWhiteSpace(Input.Text);
-        if (Clock != null) { status.Text = ""; Refit(); return; }
+        if (Clock != null)
+        {
+            var plan = Clock.Snapshot();
+            status.Text = clockOpen ? "" : plan == null ? T("请核对时间","Check time") :
+                string.Join("  ·  ", new[]
+                {
+                    plan.Reminder.HasValue ? T("提醒 ","Remind ") + plan.Reminder.Value.ToString("MM/dd HH:mm") : null,
+                    plan.Deadline.HasValue ? T("截止 ","Due ") + plan.Deadline.Value.ToString("MM/dd HH:mm") : null
+                }.Where(x => x != null));
+            if (!clockOpen && string.IsNullOrEmpty(status.Text)) status.Text = T("无时间","No time");
+            Refit();
+            return;
+        }
         var items = literal ? new List<Note>() : Mandarin.Split(Input.Text, DateTime.Now);
         if (items.Count > 1 || items.FirstOrDefault()?.Edge != null)
         {
@@ -305,8 +333,8 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
     {
         if (Clock != null)
         {
-            Clock = null;
-            timing.Child = null;
+            clockOpen = !clockOpen;
+            timing.Child = clockOpen ? Clock.View : null;
             Preview();
             return;
         }
@@ -317,6 +345,7 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
             Refit();
             return;
         }
+        clockOpen = true;
         Clock = new WhenEditor(items.FirstOrDefault() ?? new Note());
         timing.Child = Clock.View;
         Arrive(Clock.View);
@@ -330,7 +359,7 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
         if (Clock != null)
         {
             var single = items.Count == 1 ? items[0] : new Note { Text = Input.Text.Trim() };
-            if (!Clock.ReadInto(single, single.Text, out string issue)) { status.Text = issue; Refit(); return; }
+            if (!Clock.ReadInto(single, single.Text, out string issue)) { if (!clockOpen) ToggleClock(); status.Text = issue; Refit(); return; }
             items = new() { single };
         }
         if (items.Count == 0) return;
@@ -430,7 +459,7 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
             Row(Text(T("新建便签","New note")), Text("Ctrl + Alt + N", 13, Muted)),
             Gap(6), Row(Text(T("按住口述","Hold to dictate")), Text("Ctrl + Alt + V", 13, Muted)),
             Gap(6), Row(Text(T("显示或收起便签","Show or hide notes")), Text(T("Alt 点托盘图标","Alt-click tray icon"), 13, Muted)),
-            Rule(), Row(Text("Votely 0.8.0 · Windows", 12, Muted), H(Btn(T("新手引导","Tour"), Welcome),
+            Rule(), Row(Text("Votely " + typeof(Program).Assembly.GetName().Version.ToString(3) + " · Windows", 12, Muted), H(Btn(T("新手引导","Tour"), Welcome),
             Btn(T("退出","Quit"), session.Quit, quiet:true))));
         if (Data.Active.Any(n => n.Example))
         {

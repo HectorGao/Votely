@@ -11,10 +11,11 @@ namespace Votely;
 internal sealed class Dictation : IDisposable
 {
     private readonly Dispatcher dispatcher;
+    private readonly bool allowAudio;
     private SpeechRecognitionEngine engine;
     private bool stopping;
     public bool Busy => engine != null;
-    public Dictation(Dispatcher dispatcher) { this.dispatcher = dispatcher; }
+    public Dictation(Dispatcher dispatcher, bool allowAudio) { this.dispatcher = dispatcher; this.allowAudio = allowAudio; }
 
     internal static string Fallback => T(
         "本机普通话识别不可用。请检查语音包和麦克风权限，也可在输入框按 Win + H 使用系统联网语音键入。",
@@ -27,7 +28,7 @@ internal sealed class Dictation : IDisposable
         {
             var language = SpeechRecognitionEngine.InstalledRecognizers()
                 .FirstOrDefault(r => r.Culture.Name.Equals("zh-CN", StringComparison.OrdinalIgnoreCase));
-            if (language == null) { ended(Fallback); return; }
+            if (language == null || !allowAudio) { ended(Fallback); return; }
             var current = engine = new SpeechRecognitionEngine(language);
             current.LoadGrammar(new DictationGrammar());
             current.SetInputToDefaultAudioDevice();

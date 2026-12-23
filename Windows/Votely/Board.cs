@@ -18,6 +18,8 @@ internal sealed class Note
     [DataMember] public Guid Id = Guid.NewGuid();
     [DataMember] public Guid Group;
     [DataMember] public int Order;
+    // Flipping rotates the visible order, while the ordinal on the paper stays fixed.
+    [DataMember] public int Slot;
     [DataMember] public Guid? Spread;
     [DataMember] public int OriginalOrder;
     [DataMember] public double X, Y;
@@ -110,6 +112,8 @@ internal sealed class Board
     [DataMember] public Guid? Focus;
     [DataMember] public bool Chinese = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
     [DataMember] public string Draft = "";
+    [DataMember] public Note DraftClock;
+    [DataMember] public bool KeepOriginal;
     [DataMember] public bool TourDone;
 
     public IEnumerable<Note> Active => Items.Where(n => n.Active);
@@ -120,6 +124,7 @@ internal sealed class Board
     public Board Copy()
     {
         var next = (Board)MemberwiseClone();
+        next.DraftClock = DraftClock?.Copy();
         next.Items = Items.Select(n => n.Copy()).ToList();
         return next;
     }
@@ -131,7 +136,7 @@ internal sealed class Board
         foreach (var template in notes)
         {
             Note note = template.Copy();
-            note.Group = group; note.Order = index++;
+            note.Group = group; note.Order = note.Slot = index++;
             note.X = left; note.Y = top;
             Items.Add(note);
         }
@@ -158,6 +163,10 @@ internal sealed class Board
     {
         Note note = Find(id);
         if (note?.Completed == null) return;
+        var siblings = Stack(note.Group);
+        if (siblings.Any(other => other.Slot == note.Slot))
+            note.Slot = siblings.Max(other => other.Slot) + 1;
+        if (siblings.Length > 0) { note.X = siblings[0].X; note.Y = siblings[0].Y; }
         note.Completed = null;
         if (note.HasSuccessor)
         {
@@ -227,7 +236,7 @@ internal sealed class Board
         int order = 0;
         foreach (var note in new[] { group }.Concat(others).Distinct().SelectMany(Stack).ToArray())
         {
-            note.Group = group; note.Order = order++; note.X = x; note.Y = y; note.Spread = null;
+            note.Group = group; note.Order = note.Slot = order++; note.X = x; note.Y = y; note.Spread = null;
         }
         Focus = null;
     }
@@ -253,7 +262,7 @@ internal sealed class Board
             {
                 Note note = stack[i];
                 note.Spread = key; note.OriginalOrder = i;
-                note.Order = 0; note.Group = note.Id;
+                note.Order = note.Slot = 0; note.Group = note.Id;
                 note.X = left + i % columns * 350 + i / (columns * rows) * 11;
                 note.Y = top + i / columns % rows * 210 + i / (columns * rows) * 24;
             }

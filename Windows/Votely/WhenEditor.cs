@@ -40,13 +40,18 @@ internal sealed class TimeRow
             box.FontSize = 14;
             box.PreviewMouseLeftButtonDown += (_, e) =>
             {
+                Enabled.IsChecked = true;
                 if (box.IsKeyboardFocused) return;
                 e.Handled = true;
                 box.Focus();
             };
-            box.GotKeyboardFocus += (_, _) => { Enabled.IsChecked = true; box.SelectAll(); box.Background = Hover; };
+            box.GotKeyboardFocus += (_, _) => { box.SelectAll(); box.Background = Hover; };
             box.LostKeyboardFocus += (_, _) => box.Background = Surface;
-            box.TextChanged += (_, _) => changed = true;
+            box.TextChanged += (_, _) =>
+            {
+                changed = true;
+                if (box.IsKeyboardFocused) Enabled.IsChecked = true;
+            };
             box.PreviewMouseWheel += (_, e) =>
             {
                 if (!box.IsKeyboardFocused || e.Delta == 0) return;
@@ -149,6 +154,12 @@ internal sealed class WhenEditor
         early.IsEnabled = Due.Enabled.IsChecked == true;
         View = Stack(Alarm.View, repeat, Gap(12), Due.View, Gap(5),
             H(Btn(T("10 分钟后","In 10 min"), () => SetAlarm(DateTime.Now.AddMinutes(10))), Gap(1,4), early));
+    }
+
+    public Note Snapshot()
+    {
+        if (!Alarm.TryRead(out var alarm) || !Due.TryRead(out var due)) return null;
+        return new Note { Reminder = alarm, Deadline = due, Repeat = alarm.HasValue ? (Repeat)Cycle.SelectedIndex : Repeat.Once };
     }
 
     public bool ReadInto(Note target, string text, out string problem)

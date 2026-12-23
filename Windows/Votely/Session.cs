@@ -72,7 +72,7 @@ internal sealed class Session : IDisposable
         return Commit(board =>
         {
             board.Add(notes, work.Right - 395 - 32 * step, work.Top + 30 + step * 42);
-            if (clearDraft) board.Draft = "";
+            if (clearDraft) { board.Draft = ""; board.DraftClock = null; board.KeepOriginal = false; }
         });
     }
 

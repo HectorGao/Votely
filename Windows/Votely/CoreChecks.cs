@@ -53,7 +53,7 @@ internal static class CoreChecks
         var id = series[0].Id;
         var group = data.Find(id).Group;
         data.Reveal(series[2].Id);
-        Check(data.Stack(group)[0].Id == series[2].Id, "flip to exposed sheet");
+        Check(data.Stack(group)[0].Id == series[2].Id && data.Stack(group)[0].Slot == 2, "flip to exposed sheet without renumbering");
         data.SpreadOrGather(id, 80, 130, 1500, 920);
         Check(data.Active.Select(n => n.Group).Distinct().Count() == 3, "spread");
         data.SpreadOrGather(id, 80, 130, 1500, 920);
@@ -76,8 +76,14 @@ internal static class CoreChecks
         data.TourDone = true;
         data.Find(id).Pinned = true;
         data.Draft = "Draft 草稿";
+        data.KeepOriginal = true;
+        data.DraftClock = new Note { Reminder = now.AddMinutes(5), Repeat = Repeat.Daily };
         disk.Write(data);
-        Check(disk.Read().Find(id).NeedsAlert(now.AddMinutes(11)), "hidden alert after restart");
+        var saved = disk.Read();
+        Check(saved.KeepOriginal && saved.DraftClock?.Reminder == now.AddMinutes(5) &&
+              saved.DraftClock.Repeat == Repeat.Daily && !saved.Active.Any(n => n.NeedsAlert(now.AddMinutes(6))),
+              "draft time and keep-original preference survive a restart without an alert");
+        Check(saved.Find(id).NeedsAlert(now.AddMinutes(11)), "hidden alert after restart");
         data.Dismiss(id, now.AddMinutes(11));
         disk.Write(data);
         var reopened = disk.Read();

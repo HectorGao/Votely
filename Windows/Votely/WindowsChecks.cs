@@ -36,12 +36,15 @@ internal static class WindowsChecks
             await Task.Delay(320);
             if (window == null || !window.IsVisible) throw new InvalidOperationException("No window " + name);
             window.UpdateLayout();
-            var view = (FrameworkElement)window.Content;
-            int w = (int)Math.Ceiling(view.ActualWidth);
-            int h = (int)Math.Ceiling(view.ActualHeight);
+            // Include the frame margin. Rendering only the card clips the right and bottom shadows.
+            int w = (int)Math.Ceiling(window.ActualWidth);
+            int h = (int)Math.Ceiling(window.ActualHeight);
             Check(w > 300 && w <= 450 && h >= 96 && h < 800, name + " " + w + "x" + h);
             var bitmap = new RenderTargetBitmap(w * 2, h * 2, 192, 192, PixelFormats.Pbgra32);
-            bitmap.Render(view);
+            bitmap.Render(window);
+            byte[] pixel = new byte[4];
+            bitmap.CopyPixels(new Int32Rect(w, h, 1, 1), pixel, 4, 0);
+            if (pixel[3] < 128) throw new InvalidOperationException("Empty snapshot " + name);
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
             using var target = File.Create(Path.Combine(output, name + ".png"));
@@ -65,6 +68,9 @@ internal static class WindowsChecks
         Check(app.File.Read().Draft == "Keep a draft", "draft saved on close");
         hub.Compose();
         Check(hub.Input.Text == "Keep a draft", "draft reopened");
+        hub.Compose(true);
+        Check(!hub.Recording && !hub.Input.IsReadOnly && hub.CaptureStatus == Dictation.Fallback &&
+              hub.Input.Text == "Keep a draft", "unavailable local dictation keeps the draft editable and explains Win+H");
         hub.Input.Text = "Pick up a parcel";
         hub.ToggleClock();
         var row = hub.Clock.Alarm;
@@ -87,9 +93,19 @@ internal static class WindowsChecks
         Check(!row.TryRead(out _), "invalid dates rejected");
         row.Fill(start);
         await Snap(hub, "compose-time");
+        hub.Clock.Cycle.SelectedIndex = (int)Repeat.Daily;
+        hub.ToggleClock();
+        hub.HidePanel();
+        var saved = app.File.Read();
+        Check(saved.DraftClock?.Reminder == start && saved.DraftClock?.Repeat == Repeat.Daily &&
+              !saved.Active.Any() && app.Alert == null, "collapsed time and repeat saved only as a draft");
+        hub.Compose();
+        Check(hub.Clock.Alarm.TryRead(out var recovered) && recovered == start &&
+              hub.Clock.Cycle.SelectedIndex == (int)Repeat.Daily, "restore time draft before pinning");
+        hub.Clock.Cycle.SelectedIndex = (int)Repeat.Once;
         Press(hub.SaveButton);
         var first = app.Data.Active.Single();
-        Check(first.Reminder == start && app.File.Read().Draft == "", "save from the tray");
+        Check(first.Reminder == start && app.File.Read().Draft == "" && app.File.Read().DraftClock == null, "save from the tray");
         var paper = app.Sheets[first.Group];
         paper.Edit(first.Id, false);
         paper.BodyInput.Text = "Collect the prototype";
@@ -125,8 +141,10 @@ internal static class WindowsChecks
         await Snap(paper, "desktop");
         paper.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120)
             { RoutedEvent = UIElement.PreviewMouseWheelEvent });
-        Check(paper.Front == samples[1].Id, "scroll flips the stack");
+        Check(paper.Front == samples[1].Id && paper.PageLabel.Text == "2 / 3", "scroll flips to 2 / 3");
+        await Snap(paper, "desktop-second");
         paper.Flip(-1);
+        Check(paper.PageLabel.Text == "1 / 3", "previous page restores 1 / 3");
         var point = new Point(paper.Left + 65, paper.Top + 27);
         paper.BeginDrag(point);
         foreach (var delta in new[] { -85, 8, -84, 5 }) paper.MoveDrag(new Point(point.X + delta, point.Y));

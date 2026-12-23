@@ -22,7 +22,9 @@ internal sealed class TimeRail : FrameworkElement
     }
     public void Update(double seconds, Scale level)
     {
-        fraction = Countdown.Fraction(seconds);
+        double value = Countdown.Fraction(seconds);
+        if (scale == level && Math.Abs(fraction - value) * ActualWidth < .25) return;
+        fraction = value;
         scale = level;
         InvalidateVisual();
     }
@@ -51,6 +53,7 @@ internal sealed class SheetWindow : SurfaceWindow
     private int turn;
     public bool Editing => editing.HasValue;
     public Guid Front => notes[0].Id;
+    internal TextBlock PageLabel { get; private set; }
     internal TextBox BodyInput { get; private set; }
     internal WhenEditor Clock { get; private set; }
 
@@ -108,24 +111,38 @@ internal sealed class SheetWindow : SurfaceWindow
         var menu = StackMenu();
         var layers = Icon("layers", T("查看便签叠放", "Stack options"), () => menu.IsOpen = true);
         menu.PlacementTarget = layers;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         var actions = H(Icon("moon", session.Data.Focus == null ? T("只看这一张", "Focus on this note") :
                 T("退出专注","Exit focus"), () => session.Focus(session.Data.Focus == null ? n.Id : (Guid?)null), session.Data.Focus != null),
             Icon("edit", T("编辑正文","Edit note"), () => Edit(n.Id, false)),
             Icon("clock", T("设置时间","Set time"), () => Edit(n.Id, true)),
             Icon("pin", n.Pinned ? T("取消单张置顶","Unpin note") : T("单独置顶","Keep this note on top"),
                 () => session.Commit(b => b.Find(n.Id).Pinned = !n.Pinned), n.Pinned));
-        var heading = Row(grip, actions, H(layers, Text(notes.Length > 1 ? "1 / " + notes.Length : "", 11.5, Muted)));
-        var content = Text(n.Text, 18, Ink, true);
-        content.MaxHeight = 128;
+        int page = 1 + notes.Count(other => other.Slot < n.Slot);
+        PageLabel = Text(notes.Length > 1 ? page + " / " + notes.Length : "", 11.5, Muted);
+        var heading = Row(grip, actions, H(layers, PageLabel));
+        int lineBreak = n.Text.IndexOf('\n');
+        var title = Text(n.Title, 18, Ink, true);
+        title.LineHeight = 25;
+        title.MaxHeight = lineBreak < 0 ? 125 : 52;
+        var content = Stack(title);
+        if (lineBreak >= 0)
+        {
+            var bodyText = Text(n.Text.Substring(lineBreak + 1).Trim(), 14.5, Muted);
+            bodyText.LineHeight = 21;
+            bodyText.MaxHeight = 84;
+            content.Children.Add(Gap(4));
+            content.Children.Add(bodyText);
+        }
+        content.Background = Brushes.Transparent;
         content.MinHeight = 40;
-        content.LineHeight = 26;
         content.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2) { Edit(n.Id, false); e.Handled = true; } };
         Hint(content, T("双击编辑正文","Double-click to edit"));
         footer = Text(notes.Length > 1 ? T("滚动翻页", "Scroll to flip") : n.Example ?
             T("示例便签", "Example note") : "", 12, Muted, false, true);
         if (notes.Length > 1) { footer.Cursor = Cursors.Hand; footer.MouseLeftButtonUp += (_, _) => Flip(1); }
         var lower = H(SpreadButton(n),
-            Btn(n.Repeat == Repeat.Once ? T("完成","Done") : T("完成本次","Done today"), () => session.Complete(n.Id)));
+            Btn(n.Repeat == Repeat.Once ? T("完成","Done") : T("完成本次","Done once"), () => session.Complete(n.Id)));
         var rail = new TimeRail();
         var timing = Timing(n, rail, false);
         var front = Pad(Stack(rail, Gap(4), heading, Gap(9), content, Gap(8), timing, Gap(6), Row(footer, lower)), 14, 7, Paper, 13);
@@ -133,10 +150,10 @@ internal sealed class SheetWindow : SurfaceWindow
         foreach (var other in notes.Skip(1).Take(3))
         {
             var previewRail = new TimeRail();
-            var title = Hint(Text(other.Title, 13, Ink, true, true), T("翻到这一张", "Bring this note to the front"));
-            title.Cursor = Cursors.Hand;
-            title.MouseLeftButtonUp += (_, _) => session.Reveal(other.Id);
-            var row = Row(title, Timing(other, previewRail, true),
+            var previewTitle = Hint(Text(other.Title, 13, Ink, true, true), T("翻到这一张", "Bring this note to the front"));
+            previewTitle.Cursor = Cursors.Hand;
+            previewTitle.MouseLeftButtonUp += (_, _) => session.Reveal(other.Id);
+            var row = Row(previewTitle, Timing(other, previewRail, true),
                 Icon("circle", T("完成这张便签","Mark this note done"), () => session.Complete(other.Id)));
             body.Children.Add(Pad(Stack(previewRail, row), 14, 4, Surface, 10));
         }
@@ -194,6 +211,7 @@ internal sealed class SheetWindow : SurfaceWindow
         var symbol = new Border { Width = 19 };
         var content = compact ? (FrameworkElement)H(symbol, Gap(1,3), label) : Row(kind, label, H(symbol, Gap(1,4)));
         var row = Stack(content);
+        row.VerticalAlignment = VerticalAlignment.Center;
         if (!compact && n.Deadline.HasValue && n.Reminder.HasValue && n.Deadline != n.Reminder)
             row.Children.Add(Text((n.AlarmEdge ? T("截止 ", "Due ") : T("提醒 ", "Remind ")) +
                 (n.AlarmEdge ? n.Deadline : n.Reminder).Value.ToString("MM/dd HH:mm"), 12, Muted));
