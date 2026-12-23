@@ -13,7 +13,10 @@ internal static class Mandarin
     private const string Units = @"(?:个?半小时|分钟|分|小时|个小时|天|个?星期|周|秒)";
     private const string Amount = @"(?<amount>" + Digits + "|半)(?<unit>" + Units + ")";
     private static Regex Pattern(string pattern) => new(pattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(300));
-    private static readonly Regex Parts = Pattern(@"[，,。；;、\s]*(?:然后(?:再)?|接着|最后|另外(?:再)?|还有一件事|第二件事|第三件事)[，,。；;、\s]*");
+    private const string ActionWord = @"(?:把|去|给|发|交|提交|写|做|买|带|取|拿|订|预订|预约|整理|检查|查|核对|确认|处理|联系|回复|回|更新|准备|打印|寄|开会|看|读|完成|付|还|打|备份|安排|问|修改|复核|发送|洗|换|修|吃|喝|接|送|浇|收|跑|练|记得|提醒我)";
+    private static readonly Regex ActionStart = Pattern(@"^(?:先|记得|我要|需要)?" + ActionWord);
+    private static readonly Regex Parts = Pattern(@"(?:[，,、。；;\n]\s*)?(?:然后再?|接着|接下来|最后再?|另外再?|还有一件事|还有|还要|第[二三四五]件事|再(?=" + ActionWord + @"))|[，,、。；;\n]+");
+    private static readonly Regex AlarmWords = Pattern(@"提[醒心]|闹钟|截止|(?:点|时)(?:之|以)?前|(?:分钟|小时|天|日)(?:之|以)?后");
     private static readonly Regex Delay = Pattern(@"(?:过)?(?:" + Amount + @"|(?<half>半个小时|半小时|一刻钟))(?:以|之)?后");
     private static readonly Regex Early = Pattern(@"提前(?:" + Amount + @"|(?<half>半个小时|半小时|一刻钟))(?:提醒我?)?");
     private static readonly Regex Clock = Pattern(
@@ -31,13 +34,47 @@ internal static class Mandarin
         if (line.Length > 4096) return new() { Plain(line) };
         try
         {
-            var parts = Parts.Split(line).Where(p => p.Trim(Trim).Length > 0).ToArray();
-            if (parts.Length < 2 || parts.Length > 16) return new() { Parse(line, now) };
-            return parts.Select(p => Parse(p.Trim(Trim), now)).ToList();
+            if (!Regex.IsMatch(line, @"[\u3400-\u9fff]")) return new() { Plain(line) };
+            var parts = new List<string>();
+            int cursor = 0;
+            string join = "";
+            bool pending = false;
+            void Add(string piece)
+            {
+                string part = piece.Trim(Trim);
+                if (part.Length == 0) return;
+                bool strong = join.Any(ch => char.IsLetter(ch) || "；;\n".Contains(ch));
+                bool timeOnly = BareTime(part);
+                if (parts.Count == 0 || (!timeOnly && !pending && (strong || ActionStart.IsMatch(Parse(part, now).Text))))
+                    parts.Add(part);
+                else parts[parts.Count - 1] += join + part;
+                pending = timeOnly && parts[parts.Count - 1] == part;
+            }
+            foreach (Match next in Parts.Matches(line))
+            {
+                Add(line.Substring(cursor, next.Index - cursor));
+                join = next.Value;
+                cursor = next.Index + next.Length;
+                if (parts.Count > 12) return new() { Plain(line) };
+            }
+            Add(line.Substring(cursor));
+            if (parts.Count < 2 || parts.Count > 12) return new() { Parse(line, now) };
+            return parts.Select(p => Parse(p, now)).ToList();
         }
         catch (RegexMatchTimeoutException) { return new() { Plain(line) }; }
         catch (ArgumentOutOfRangeException) { return new() { Plain(line) }; }
     }
+
+    private static bool BareTime(string clause)
+    {
+        if (clause.StartsWith("提前") || clause.StartsWith("截止前")) return true;
+        var words = Verb.Replace(Early.Replace(Delay.Replace(Clock.Replace(clause, ""), ""), ""), "");
+        return words.Trim(Trim).Length == 0;
+    }
+
+    public static bool NeedsReview(IEnumerable<Note> items) => items.Any(n =>
+        (!n.Edge.HasValue && AlarmWords.IsMatch(n.Text)) ||
+        (n.Edge.HasValue && (n.Text.Length < 2 || BareTime(n.Text))));
 
     private static Note Plain(string input) => new() { Text = input };
 
@@ -84,6 +121,9 @@ internal static class Mandarin
         int hour = Number(match.Groups["hour"].Value);
         int minute = match.Groups["half"].Success ? 30 : Number(match.Groups["minute"].Value);
         if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+        if (period.Length == 0 && previous == null && hour > 0 && hour < 12 &&
+            !day.EndsWith("早") && !day.EndsWith("晚") && !match.Value.Contains(":") && !match.Value.Contains("："))
+            return null;
         bool later = day.Contains("晚") || period == "下午" || period == "傍晚" || period == "晚上" ||
                      period == "夜里" || (period == "中午" && hour < 11);
         if (later && hour < 12) hour += 12;

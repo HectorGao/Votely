@@ -159,9 +159,62 @@ internal sealed class SheetWindow : SurfaceWindow
         }
         if (notes.Length > 4) body.Children.Add(Btn(T($"另有 {notes.Length - 4} 张", $"{notes.Length - 4} more notes"),
             () => menu.IsOpen = true, quiet: true));
-        SetBody(body);
+        var paper = new Grid();
+        paper.Children.Add(body);
+        paper.Children.Add(ResizeGrip());
+        SetBody(paper);
         Tick(DateTime.Now);
         if (turn != 0) { Arrive(body, turn); turn = 0; }
+    }
+
+    public void ScalePaper(double scale)
+    {
+        // Use the mouse-down dimensions for the entire gesture. Scaling both
+        // the layout and the frame keeps hit targets aligned with the paper.
+        double zoom = Editing ? 1 : Board.BoundZoom(scale);
+        Width = 344 * zoom + 24;
+        if (Frame.Child is FrameworkElement surface) surface.LayoutTransform = new ScaleTransform(zoom, zoom);
+        UpdateLayout();
+        if (IsVisible) Place(Left, Top);
+    }
+
+    private Border ResizeGrip()
+    {
+        var grip = Hint(Pad(Mark("resize", Muted, 12), 1, 1, Brushes.Transparent),
+            T("拖动调整所有便签大小，双击恢复 100%", "Drag to resize all notes. Double-click for 100%."));
+        grip.HorizontalAlignment = HorizontalAlignment.Right;
+        grip.VerticalAlignment = VerticalAlignment.Bottom;
+        grip.Margin = new Thickness(0, 0, 3, 2);
+        grip.Cursor = Cursors.SizeNWSE;
+        Point begin = default;
+        double initial = 1, width = 0, height = 0, scale = 1;
+        grip.MouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            if (e.ClickCount == 2) { session.Zoom(1, true); return; }
+            begin = ScreenPoint(e);
+            initial = scale = session.Data.Zoom;
+            width = ActualWidth - 24;
+            height = ActualHeight - 24;
+            grip.CaptureMouse();
+        };
+        grip.MouseMove += (_, e) =>
+        {
+            if (!grip.IsMouseCaptured || e.LeftButton != MouseButtonState.Pressed) return;
+            var movement = ScreenPoint(e) - begin;
+            double next = Board.Resize(initial, width, height, movement.X, movement.Y);
+            if (Math.Abs(next - scale) < .002) return;
+            scale = next;
+            session.Zoom(scale, false);
+        };
+        grip.MouseLeftButtonUp += (_, _) =>
+        {
+            if (!grip.IsMouseCaptured) return;
+            if (Math.Abs(scale - initial) > .001) session.Zoom(scale, true);
+            grip.ReleaseMouseCapture();
+        };
+        grip.LostMouseCapture += (_, _) => session.Zoom(session.Data.Zoom, false);
+        return grip;
     }
 
     private UIElement SpreadButton(Note n)
@@ -259,6 +312,7 @@ internal sealed class SheetWindow : SurfaceWindow
             Row(Text("Ctrl + Enter", 12, Muted), H(Btn(T("取消","Cancel"), ExitEdit, quiet: true),
                 Btn(T("保存","Save"), SaveEdit, true))));
         SetBody(Pad(view, 16, 12));
+        ScalePaper(1);
         Place(Left, Top);
         Arrive(view);
         Activate();

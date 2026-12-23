@@ -311,9 +311,10 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
             return;
         }
         var items = literal ? new List<Note>() : Mandarin.Split(Input.Text, DateTime.Now);
+        bool review = Mandarin.NeedsReview(items);
         if (items.Count > 1 || items.FirstOrDefault()?.Edge != null)
         {
-            status.Text = "";
+            status.Text = review ? T("有一条需要确认内容或时间，请核对后保存。","Review the task and time before saving.") : "";
             var title = items.Count > 1 ? T($"将拆成 {items.Count} 张", $"Create {items.Count} notes") : T("已识别时间", "Time recognized");
             preview.Children.Add(Row(Text(title, 13, Ink, true), Btn(T("保留原文","Keep original"), () => { literal = true; Preview(); }, quiet: true)));
             foreach (var n in items.Take(5))
@@ -325,6 +326,7 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
             }
         }
         else status.Text = literal ? T("将保留原文，不拆分或自动设时。", "Keep the original text without splitting or setting times.") :
+            review ? T("时间不明确。点时钟确认，否则只会保留文字。","Time unclear. Click the clock to set an alert, or save as text.") :
             T("试试「十分钟后提醒我取快递，然后买牛奶」。", "Type a note, or dictate a list in Mandarin.");
         Refit();
     }
@@ -397,7 +399,8 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
             Hint(micButton, T("开始普通话口述","Dictate in Mandarin"));
             Preview();
             if (error != null) { status.Text = error; Input.Focus(); Refit(); return; }
-            if (autoSave && empty && original != Input.Text && Clock == null) Save();
+            if (autoSave && empty && original != Input.Text && Clock == null &&
+                !Mandarin.NeedsReview(Mandarin.Split(Input.Text, DateTime.Now))) Save();
         });
     }
 

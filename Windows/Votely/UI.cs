@@ -168,6 +168,7 @@ internal static class UI
             "list" => "M4,6 H5 M4,12 H5 M4,18 H5 M9,6 H21 M9,12 H21 M9,18 H21",
             "back" => "M10,5 L3,12 L10,19 M4,12 H21",
             "grip" => "M4,9 h.2 M9,9 h.2 M14,9 h.2 M19,9 h.2 M4,15 h.2 M9,15 h.2 M14,15 h.2 M19,15 h.2",
+            "resize" => "M5,19 L19,5 M12,19 L19,12",
             "more" => "M5,12 h.2 M12,12 h.2 M19,12 h.2",
             "bell" => "M4,17 Q6,14 6,10 C6,1 18,1 18,10 Q18,14 20,17 Z M10,20 Q12,22 14,20",
             "circle" => circle,

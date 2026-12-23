@@ -29,7 +29,7 @@ internal sealed class Session : IDisposable
         Chinese = Data.Chinese;
         Hub = new HubWindow(this);
         Tray = new Tray(this, !testing);
-        if (!testing && !Data.TourDone && !Data.Items.Any())
+        if (!Data.TourDone && !Data.Items.Any())
         {
             var when = DateTime.Now;
             var examples = new[]
@@ -41,7 +41,7 @@ internal sealed class Session : IDisposable
             Add(examples);
         }
         Refresh();
-        if (!testing && !Data.TourDone) Hub.Welcome();
+        if (!Data.TourDone) Hub.Welcome();
         timer.Tick += (_, _) => Tick();
         timer.Start();
     }
@@ -95,6 +95,12 @@ internal sealed class Session : IDisposable
         var screen = SystemParameters.WorkArea;
         Commit(b => b.SpreadOrGather(id, x, y, screen.Width, screen.Height));
     }
+    public void Zoom(double value, bool save)
+    {
+        if (save && !Commit(b => b.Zoom = Board.BoundZoom(value), false)) value = Data.Zoom;
+        foreach (var sheet in Sheets.Values.Where(s => s.IsVisible)) sheet.ScalePaper(value);
+    }
+
     public void Refresh()
     {
         var groups = Data.Active.Select(n => n.Group).Distinct().ToArray();
@@ -116,6 +122,7 @@ internal sealed class Session : IDisposable
             if (focused) stack = stack.Where(n => n.Id == Data.Focus).ToArray();
             sheet.Topmost = Data.OnTop || stack[0].Pinned;
             sheet.Render(stack);
+            sheet.ScalePaper(Data.Zoom);
             if (!sheet.IsVisible) { sheet.Show(); Arrive(sheet); }
             sheet.Place(stack[0].X, stack[0].Y);
         }

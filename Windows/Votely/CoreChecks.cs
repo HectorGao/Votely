@@ -20,6 +20,16 @@ internal static class CoreChecks
         var series = Mandarin.Split("十分钟后提醒我取快递，然后买牛奶，最后写周报。", now);
         Check(series.Select(n => n.Text).SequenceEqual(new[] { "取快递", "买牛奶", "写周报" }), "spoken list");
         Check(series[0].Reminder == now.AddMinutes(10) && series.Skip(1).All(n => n.Reminder == null), "independent times");
+        var pauses = Mandarin.Split("十分钟后提醒我取快递，买牛奶，写周报", now);
+        Check(pauses.Select(n => n.Text).SequenceEqual(series.Select(n => n.Text)) &&
+            pauses.Count(n => n.Reminder.HasValue) == 1, "speech with pauses and no conjunctions");
+        Check(Mandarin.Split("买牛奶然后取快递再写周报", now).Count == 3, "speech without punctuation");
+        Check(One("买牛奶、鸡蛋和面包").Text == "买牛奶、鸡蛋和面包", "a shopping list stays together");
+        Check(Mandarin.Split("给花浇水，十分钟后提醒我；明天下午五点前交稿；买牛奶", now).Count == 3,
+            "a trailing alarm stays with the task before it");
+        Check(Mandarin.NeedsReview(Mandarin.Split("五点提醒我取快递", now)) &&
+              Mandarin.NeedsReview(Mandarin.Split("一分钟后提醒我", now)) && !Mandarin.NeedsReview(pauses),
+              "review ambiguous time or missing task before voice autosave");
         var minute = One("一分钟后提醒我喝水。");
         Check(minute.Text == "喝水" && minute.Reminder == now.AddMinutes(1) &&
             !minute.NeedsAlert(now.AddSeconds(59)) && minute.NeedsAlert(now.AddSeconds(60)), "one minute is not rounded");
@@ -48,6 +58,8 @@ internal static class CoreChecks
             Countdown.Level(now.AddHours(25), now) == Scale.Days, "symbol thresholds");
         Check(Countdown.Fraction(3600) == .32 && Math.Abs(Countdown.Fraction(86400) - .64) < .001 &&
             Countdown.Fraction(600) < Countdown.Fraction(86400) && Countdown.Fraction(604800) > .92, "paper scale");
+        Check(Board.Resize(1, 344, 190, 172, 95) == 1.5 && Board.Resize(1, 344, 190, -500, -500) == .8 &&
+              Board.Resize(1, 344, 190, 3, 1) == 1 && Board.BoundZoom(double.NaN) == 1, "resize bounds and snap to 100%");
         var data = new Board();
         data.Add(series, 80, 130);
         var id = series[0].Id;

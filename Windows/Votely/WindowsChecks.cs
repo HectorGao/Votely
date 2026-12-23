@@ -58,7 +58,14 @@ internal static class WindowsChecks
         catch (Exception e) { Log("Speech inventory unavailable " + e.GetType().Name); }
         Log("Physical microphone not used");
         UI.Dark = false;
-        app.Commit(b => { b.Chinese = false; b.TourDone = true; });
+        Check(app.Hub.IsVisible && app.Data.Active.Count() == 3 && app.Sheets.Count == 1 &&
+            app.Data.Active.All(n => n.Example && n.Reminder == null), "first launch shows welcome and three silent examples");
+        app.Commit(b =>
+        {
+            b.Chinese = false;
+            b.TourDone = true;
+            b.Items.RemoveAll(n => n.Example);
+        });
         var hub = app.Hub;
         hub.Welcome();
         await Snap(hub, "welcome");
@@ -119,7 +126,12 @@ internal static class WindowsChecks
         app.Complete(first.Id);
         hub.Open(true);
         await Snap(hub, "completed");
+        var menu = (ContextMenu)ItemsControl.ItemsControlFromItemContainer(hub.DeleteItem);
+        menu.IsOpen = true;
+        await Task.Delay(180);
+        Check(menu.IsVisible && hub.DeleteItem.IsVisible && hub.DeleteItem.IsEnabled, "delete available in completed context menu");
         hub.DeleteItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, hub.DeleteItem));
+        menu.IsOpen = false;
         Check(!app.File.Read().Items.Any(), "completed context-menu deletion persisted");
         Press(hub.UndoButton);
         Check(app.Data.History.Single().Id == first.Id && !app.Data.Active.Any(), "undo goes to history only");
@@ -150,6 +162,11 @@ internal static class WindowsChecks
         foreach (var delta in new[] { -85, 8, -84, 5 }) paper.MoveDrag(new Point(point.X + delta, point.Y));
         paper.FinishDrag(false);
         Check(app.Sheets.Count == 3, "shake spreads three notes");
+        app.Zoom(1.25, true);
+        Check(app.File.Read().Zoom == 1.25 && app.Sheets.Values.All(w => Math.Abs(w.Width - 454) < 1),
+              "one scale resizes and persists across all three notes");
+        app.Zoom(1, true);
+        Check(app.Sheets.Values.All(w => w.Width == 368), "restore 100% size");
         app.Spread(samples[2].Id, point.X, point.Y);
         Check(app.Data.Stack(app.Data.Find(samples[0].Id).Group).Select(n => n.Id).SequenceEqual(samples.Select(n => n.Id)), "shake restores the order");
         app.Spread(samples[0].Id, 40, 80);
@@ -180,6 +197,13 @@ internal static class WindowsChecks
         Check(!app.Data.Hidden && app.Sheets.Values.All(s => s.IsVisible), "Alt-click restores notes");
         UI.Dark = true;
         app.Commit(b => b.Chinese = true);
+        var localized = new[] {
+            new Note { Text = "整理旅行照片\n选出十张，寄给家人。", Reminder = DateTime.Now.AddDays(7) },
+            new Note { Text = "寄出明信片", Deadline = DateTime.Now.AddDays(1) },
+            new Note { Text = "出门取咖啡", Reminder = DateTime.Now.AddMinutes(10) }
+        };
+        app.Add(localized);
+        await Snap(app.Sheets[app.Data.Find(localized[0].Id).Group], "desktop-zh");
         hub.Settings();
         await Snap(hub, "settings-zh-dark");
         hub.HidePanel();

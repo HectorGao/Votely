@@ -109,6 +109,7 @@ internal sealed class Board
     [DataMember] public List<Note> Items = new();
     [DataMember] public bool Hidden;
     [DataMember] public bool OnTop = true;
+    [DataMember] public double Zoom = 1;
     [DataMember] public Guid? Focus;
     [DataMember] public bool Chinese = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
     [DataMember] public string Draft = "";
@@ -241,6 +242,17 @@ internal sealed class Board
         Focus = null;
     }
 
+    public static double BoundZoom(double zoom) => double.IsNaN(zoom) || double.IsInfinity(zoom) || zoom <= 0 ?
+        1 : Math.Min(1.5, Math.Max(.8, zoom));
+
+    public static double Resize(double original, double width, double height, double dx, double dy)
+    {
+        if (width <= 0 || height <= 0) return BoundZoom(original);
+        double projected = (dx * width + dy * height) / (width * width + height * height);
+        double next = BoundZoom(Math.Max(.8, original * (1 + projected)));
+        return Math.Abs(next - 1) < .012 ? 1 : next;
+    }
+
     public void SpreadOrGather(Guid id, double x, double y, double width, double height)
     {
         var origin = Find(id);
@@ -254,17 +266,18 @@ internal sealed class Board
         else if (stack.Length > 1)
         {
             var key = Guid.NewGuid();
-            int columns = Math.Max(1, (int)(width / 350));
-            int rows = Math.Max(1, (int)(height / 210));
-            double left = Math.Max(8, Math.Min(x, width - Math.Min(stack.Length, columns) * 350));
-            double top = Math.Max(8, Math.Min(y, height - Math.Min(rows, Math.Ceiling((double)stack.Length / columns)) * 210));
+            double stepX = 350 * Zoom, stepY = 210 * Zoom;
+            int columns = Math.Max(1, (int)(width / stepX));
+            int rows = Math.Max(1, (int)(height / stepY));
+            double left = Math.Max(8, Math.Min(x, width - Math.Min(stack.Length, columns) * stepX));
+            double top = Math.Max(8, Math.Min(y, height - Math.Min(rows, Math.Ceiling((double)stack.Length / columns)) * stepY));
             for (int i = 0; i < stack.Length; i++)
             {
                 Note note = stack[i];
                 note.Spread = key; note.OriginalOrder = i;
                 note.Order = note.Slot = 0; note.Group = note.Id;
-                note.X = left + i % columns * 350 + i / (columns * rows) * 11;
-                note.Y = top + i / columns % rows * 210 + i / (columns * rows) * 24;
+                note.X = left + i % columns * stepX + i / (columns * rows) * 11;
+                note.Y = top + i / columns % rows * stepY + i / (columns * rows) * 24;
             }
         }
     }
@@ -293,6 +306,7 @@ internal sealed class Library
             !IsCoordinate(n.X) || !IsCoordinate(n.Y)) ||
             data.Items.Select(n => n.Id).Distinct().Count() != data.Items.Count)
             throw new InvalidDataException("The notes file is not valid.");
+        data.Zoom = Board.BoundZoom(data.Zoom);
         if (data.Focus.HasValue && data.Find(data.Focus.Value)?.Active != true) data.Focus = null;
     }
 
