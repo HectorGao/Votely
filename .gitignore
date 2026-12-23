@@ -7,3 +7,5 @@ dist/
 # Local review materials, separate from app sources
 /Votely-*-v1.*
 /Votely-*-v2.*
+Windows/**/obj/
+Windows/**/bin/

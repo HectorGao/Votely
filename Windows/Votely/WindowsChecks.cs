@@ -1,0 +1,193 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Speech.Recognition;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace Votely;
+
+// Invoked on the shipped, standalone EXE with its own temporary data directory.
+// Exercise WPF controls, dispatcher, saving, stack gestures and a real timer.
+// Do not activate a microphone or take screenshots of the surrounding desktop.
+internal static class WindowsChecks
+{
+    public static async Task Run(Session app, string folder, string output)
+    {
+        void Log(string text) => File.AppendAllText(Path.Combine(output, "result.txt"), text + Environment.NewLine);
+        void Check(bool result, string name)
+        {
+            if (!result) throw new InvalidOperationException(name);
+            Log("OK " + name);
+        }
+        static void Press(Button button)
+        {
+            if (!button.IsEnabled) throw new InvalidOperationException("Disabled button");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+        }
+        async Task Snap(Window window, string name)
+        {
+            await Task.Delay(320);
+            if (window == null || !window.IsVisible) throw new InvalidOperationException("No window " + name);
+            window.UpdateLayout();
+            var view = (FrameworkElement)window.Content;
+            int w = (int)Math.Ceiling(view.ActualWidth);
+            int h = (int)Math.Ceiling(view.ActualHeight);
+            Check(w > 300 && w <= 450 && h >= 96 && h < 800, name + " " + w + "x" + h);
+            var bitmap = new RenderTargetBitmap(w * 2, h * 2, 192, 192, PixelFormats.Pbgra32);
+            bitmap.Render(view);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var target = File.Create(Path.Combine(output, name + ".png"));
+            encoder.Save(target);
+        }
+
+        Log("Windows " + Environment.OSVersion.Version + " CLR " + Environment.Version + " x64 " + Environment.Is64BitProcess);
+        Check(Environment.Is64BitProcess, "64-bit process");
+        CoreChecks.Run(folder, Log);
+        try { Log("Local speech engines: " + string.Join(", ", SpeechRecognitionEngine.InstalledRecognizers().Select(r => r.Culture.Name))); }
+        catch (Exception e) { Log("Speech inventory unavailable " + e.GetType().Name); }
+        Log("Physical microphone not used");
+        UI.Dark = false;
+        app.Commit(b => { b.Chinese = false; b.TourDone = true; });
+        var hub = app.Hub;
+        hub.Welcome();
+        await Snap(hub, "welcome");
+        hub.Compose();
+        hub.Input.Text = "Keep a draft";
+        hub.HidePanel();
+        Check(app.File.Read().Draft == "Keep a draft", "draft saved on close");
+        hub.Compose();
+        Check(hub.Input.Text == "Keep a draft", "draft reopened");
+        hub.Input.Text = "Pick up a parcel";
+        hub.ToggleClock();
+        var row = hub.Clock.Alarm;
+        var start = DateTime.Now.Date.AddDays(2).AddHours(16);
+        row.Enabled.IsChecked = true;
+        row.Fill(start);
+        await Task.Delay(300);
+        var field = row.Fields[4];
+        field.Focus();
+        await Task.Delay(100);
+        if (field.IsKeyboardFocused)
+            field.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, 120)
+                { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+        else { Log("No system focus on hosted worker. Testing the same step handler."); row.Step(4, 1); }
+        Check(row.TryRead(out var changed) && changed == start.AddMinutes(1), "minute wheel changes the selected field");
+        row.Fill(new DateTime(2028, 2, 29, 12, 35, 0, DateTimeKind.Local));
+        row.Step(0, 1);
+        Check(row.TryRead(out var leap) && leap.Value.Day == 28 && leap.Value.Month == 2, "leap year adjustment");
+        row.Fields[1].Text = "14";
+        Check(!row.TryRead(out _), "invalid dates rejected");
+        row.Fill(start);
+        await Snap(hub, "compose-time");
+        Press(hub.SaveButton);
+        var first = app.Data.Active.Single();
+        Check(first.Reminder == start && app.File.Read().Draft == "", "save from the tray");
+        var paper = app.Sheets[first.Group];
+        paper.Edit(first.Id, false);
+        paper.BodyInput.Text = "Collect the prototype";
+        paper.SaveEdit();
+        Check(app.File.Read().Find(first.Id).Text == "Collect the prototype", "inline text edit");
+        paper.Edit(first.Id, true);
+        paper.Clock.Alarm.Step(3, -1);
+        await Snap(paper, "paper-time");
+        paper.SaveEdit();
+        Check(app.Data.Find(first.Id).Reminder == start.AddHours(-1), "inline time adjustment");
+        app.Complete(first.Id);
+        hub.Open(true);
+        await Snap(hub, "completed");
+        hub.DeleteItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, hub.DeleteItem));
+        Check(!app.File.Read().Items.Any(), "completed context-menu deletion persisted");
+        Press(hub.UndoButton);
+        Check(app.Data.History.Single().Id == first.Id && !app.Data.Active.Any(), "undo goes to history only");
+        hub.Compose();
+        hub.Input.Text = "十分钟后提醒我取快递，然后买牛奶，最后写周报。";
+        Press(hub.SaveButton);
+        Check(app.Data.Active.Count() == 3 && app.Data.Active.Count(n => n.Reminder.HasValue) == 1, "live composer splits a Mandarin transcript");
+        var group = app.Data.Active.First().Group;
+        var set = app.Data.Stack(group);
+        foreach (var n in set) app.Complete(n.Id);
+        var reference = DateTime.Now;
+        var samples = new[] {
+            new Note { Text = "Sort the trip photos\nChoose ten to share with family.", Reminder = reference.AddDays(7) },
+            new Note { Text = "Mail the postcards", Deadline = reference.AddDays(1) },
+            new Note { Text = "Pick up coffee", Reminder = reference.AddMinutes(10) }
+        };
+        app.Add(samples);
+        paper = app.Sheets.Values.Single();
+        await Snap(paper, "desktop");
+        paper.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120)
+            { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+        Check(paper.Front == samples[1].Id, "scroll flips the stack");
+        paper.Flip(-1);
+        var point = new Point(paper.Left + 65, paper.Top + 27);
+        paper.BeginDrag(point);
+        foreach (var delta in new[] { -85, 8, -84, 5 }) paper.MoveDrag(new Point(point.X + delta, point.Y));
+        paper.FinishDrag(false);
+        Check(app.Sheets.Count == 3, "shake spreads three notes");
+        app.Spread(samples[2].Id, point.X, point.Y);
+        Check(app.Data.Stack(app.Data.Find(samples[0].Id).Group).Select(n => n.Id).SequenceEqual(samples.Select(n => n.Id)), "shake restores the order");
+        app.Spread(samples[0].Id, 40, 80);
+        paper = app.Sheets[app.Data.Find(samples[0].Id).Group];
+        var to = app.Sheets[app.Data.Find(samples[1].Id).Group];
+        point = new Point(paper.Left + 66, paper.Top + 27);
+        paper.BeginDrag(point);
+        await Task.Delay(720);
+        paper.MoveDrag(new Point(to.Left + 60, to.Top + 70));
+        await Task.Delay(450);
+        paper.FinishDrag(false);
+        Check(app.Sheets.Count == 2, "hold, hover and drop collects a note");
+        app.Focus(samples[2].Id);
+        Check(app.Sheets.Values.Count(s => s.IsVisible) == 1, "focus one note");
+        app.Focus(null);
+        app.Tray.Click(false);
+        Check(hub.IsVisible && !app.Data.Hidden, "normal tray click opens the list");
+        await Snap(hub, "library");
+        hub.Settings();
+        await Snap(hub, "settings");
+        hub.HidePanel();
+        app.ToggleTop();
+        Check(app.Sheets.Values.All(s => !s.Topmost), "global pin off");
+        app.ToggleTop();
+        app.Tray.Click(true);
+        Check(app.Data.Hidden && app.Sheets.Values.All(s => !s.IsVisible), "Alt-click hides all notes");
+        app.Tray.Click(true);
+        Check(!app.Data.Hidden && app.Sheets.Values.All(s => s.IsVisible), "Alt-click restores notes");
+        UI.Dark = true;
+        app.Commit(b => b.Chinese = true);
+        hub.Settings();
+        await Snap(hub, "settings-zh-dark");
+        hub.HidePanel();
+        UI.Dark = false;
+        app.Commit(b => b.Chinese = false);
+        hub.Compose();
+        hub.Input.Text = "一分钟后提醒我喝水";
+        var watch = Stopwatch.StartNew();
+        Press(hub.SaveButton);
+        var water = app.Data.Active.Single(n => n.Text == "喝水");
+        Check((water.Reminder.Value - DateTime.Now).TotalSeconds > 57, "the clock starts at save");
+        app.Commit(b => b.Find(water.Id).Text = "Drink water");
+        app.Tray.Click(true);
+        await Task.Delay(1000);
+        Check(app.Alert == null && app.Data.Hidden, "no early popup");
+        while (app.Alert == null && watch.Elapsed.TotalSeconds < 70) await Task.Delay(100);
+        double seconds = watch.Elapsed.TotalSeconds;
+        Check(app.Alert?.NoteId == water.Id && app.Alert.IsVisible && app.Data.Hidden &&
+            seconds >= 59 && seconds < 70, $"actual hidden-desktop reminder after {seconds:F2}s");
+        await Snap(app.Alert, "reminder");
+        Press(app.Alert.Snooze);
+        Check(app.Alert == null && app.File.Read().Find(water.Id).Reminder > DateTime.Now.AddMinutes(9.8), "snooze saved");
+        app.Commit(b => b.Find(water.Id).Reminder = DateTime.Now.AddSeconds(-2));
+        Check(app.Alert != null, "overdue alert delivered");
+        Press(app.Alert.Done);
+        Check(app.Alert == null && app.File.Read().Find(water.Id).Completed.HasValue, "done on alert");
+        Log("PASS Windows desktop checks");
+    }
+}

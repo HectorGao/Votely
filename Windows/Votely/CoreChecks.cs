@@ -1,0 +1,91 @@
+using System;
+using System.IO;
+using System.Linq;
+
+namespace Votely;
+
+internal static class CoreChecks
+{
+    public static void Run(string folder, Action<string> log)
+    {
+        int count = 0;
+        void Check(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException("FAIL " + message);
+            count++;
+            log("OK " + message);
+        }
+        DateTime now = new(2026, 12, 18, 9, 0, 0, DateTimeKind.Local); // Friday
+        Note One(string input) => Mandarin.Split(input, now).Single();
+        var series = Mandarin.Split("十分钟后提醒我取快递，然后买牛奶，最后写周报。", now);
+        Check(series.Select(n => n.Text).SequenceEqual(new[] { "取快递", "买牛奶", "写周报" }), "spoken list");
+        Check(series[0].Reminder == now.AddMinutes(10) && series.Skip(1).All(n => n.Reminder == null), "independent times");
+        var minute = One("一分钟后提醒我喝水。");
+        Check(minute.Text == "喝水" && minute.Reminder == now.AddMinutes(1) &&
+            !minute.NeedsAlert(now.AddSeconds(59)) && minute.NeedsAlert(now.AddSeconds(60)), "one minute is not rounded");
+        Check(One("1 分钟后提心我喝水").Text == "喝水", "spoken homophone");
+        Check(One("给花浇水，半个小时之后提醒我。").Reminder == now.AddMinutes(30), "trailing reminder");
+        Check(One("两个半小时后提醒我换水").Reminder == now.AddMinutes(150), "fractional hours");
+        Check(One("一周后提醒我整理照片。").Reminder == now.AddDays(7), "one week");
+        var silent = One("明天下午五点前交稿");
+        Check(silent.Text == "交稿" && silent.Deadline == now.AddHours(32) && silent.Reminder == null, "silent deadline");
+        var lead = One("明天下午三点开会，提前半个小时提醒我。");
+        Check(lead.Reminder == now.AddHours(29.5) && lead.Deadline == now.AddHours(30) && lead.Text == "开会", "early warning");
+        var both = One("明天下午四点半提醒我，五点前把评审稿发给林老师。");
+        Check(both.Text == "把评审稿发给林老师" && both.Reminder == now.AddHours(31.5) &&
+            both.Deadline == now.AddHours(32), "two clock times");
+        var before = One("明天下午五点之前提醒我送件");
+        Check(before.Reminder == now.AddHours(31.75) && before.Deadline == now.AddHours(32), "15 minutes before");
+        Check(One("每周五下午四点提醒我写周报").Repeat == Repeat.Weekly, "weekly");
+        var weekday = One("每个工作日上午九点提醒我打卡");
+        Check(weekday.Repeat == Repeat.Weekdays && weekday.Reminder == now.AddDays(3), "skip weekend");
+        Check(One("明天 17:05 提醒我交稿").Reminder == now.AddHours(32).AddMinutes(5), "24-hour time");
+        Check(One("今天八点提醒我起床").Reminder == null && One("九十九点提醒我").Reminder == null &&
+            One("6月10日下午三点提醒我交稿").Reminder == null, "no guesses on past or invalid clocks");
+        Check(One("Call Alex, 3:30").Text == "Call Alex, 3:30" && One("买牛奶和水果").Reminder == null, "literal notes");
+        Check(Countdown.Level(null, now) == Scale.None && Countdown.Level(now, now) == Scale.Due &&
+            Countdown.Level(now.AddHours(1), now) == Scale.Minutes && Countdown.Level(now.AddHours(24), now) == Scale.Hours &&
+            Countdown.Level(now.AddHours(25), now) == Scale.Days, "symbol thresholds");
+        Check(Countdown.Fraction(3600) == .32 && Math.Abs(Countdown.Fraction(86400) - .64) < .001 &&
+            Countdown.Fraction(600) < Countdown.Fraction(86400) && Countdown.Fraction(604800) > .92, "paper scale");
+        var data = new Board();
+        data.Add(series, 80, 130);
+        var id = series[0].Id;
+        var group = data.Find(id).Group;
+        data.Reveal(series[2].Id);
+        Check(data.Stack(group)[0].Id == series[2].Id, "flip to exposed sheet");
+        data.SpreadOrGather(id, 80, 130, 1500, 920);
+        Check(data.Active.Select(n => n.Group).Distinct().Count() == 3, "spread");
+        data.SpreadOrGather(id, 80, 130, 1500, 920);
+        Check(data.Stack(data.Find(id).Group).Select(n => n.Id).SequenceEqual(new[] { series[2].Id, id, series[1].Id }), "gather in order");
+        data.Add(new[] { weekday }, 1, 1);
+        data.Snooze(weekday.Id, now.AddDays(3));
+        Check(data.Find(weekday.Id).Reminder == now.AddDays(3).AddMinutes(10), "ten-minute snooze");
+        data.Complete(weekday.Id, now.AddDays(3).AddMinutes(12));
+        Check(data.Active.Single(n => n.Repeat != Repeat.Once).Reminder == now.AddDays(4), "snooze preserves series");
+        Check(data.DeleteCompleted(id) == null && data.DeleteCompleted(Guid.NewGuid()) == null, "never delete active items");
+        var token = data.DeleteCompleted(weekday.Id);
+        Check(!data.History.Any() && data.Active.Count() == 4, "delete one completed occurrence");
+        data.UndoDeletion(token);
+        data.UndoDeletion(token);
+        Check(data.History.Count() == 1 && data.Active.Count() == 4, "undo keeps history separate");
+        data.Restore(weekday.Id, now);
+        Check(data.Active.Count(n => n.Repeat != Repeat.Once) == 1, "restoring history never duplicates a series");
+        var disk = new Library(Path.Combine(folder, "portable"));
+        data.Hidden = true;
+        data.TourDone = true;
+        data.Find(id).Pinned = true;
+        data.Draft = "Draft 草稿";
+        disk.Write(data);
+        Check(disk.Read().Find(id).NeedsAlert(now.AddMinutes(11)), "hidden alert after restart");
+        data.Dismiss(id, now.AddMinutes(11));
+        disk.Write(data);
+        var reopened = disk.Read();
+        Check(reopened.Draft == data.Draft && reopened.TourDone && reopened.Find(id).Pinned && reopened.Hidden && !reopened.Find(id).NeedsAlert(now.AddMinutes(15)), "write and reopen without re-alert");
+        var invalid = data.Copy();
+        invalid.Items.Add(invalid.Find(id));
+        try { disk.Write(invalid); throw new Exception("invalid file accepted"); }
+        catch (InvalidDataException) { Check(disk.Read().Items.Count == data.Items.Count, "reject duplicate IDs before replacing files"); }
+        log("PASS " + count + " portable checks");
+    }
+}
