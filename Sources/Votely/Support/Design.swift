@@ -105,16 +105,45 @@ struct Mark: View {
     }
 }
 
+extension Schedule.Urgency {
+    var symbol: String {
+        switch self {
+        case .none: "minus.circle"
+        case .distant: "calendar"
+        case .today: "clock"
+        case .soon: "timer"
+        case .expired: "exclamationmark.circle.fill"
+        }
+    }
+
+    @MainActor var label: String {
+        switch self {
+        case .none: L("无时间")
+        case .distant: L("24 小时外")
+        case .today: L("1–24 小时")
+        case .soon: L("最后 1 小时")
+        case .expired: L("已到时间")
+        }
+    }
+
+    @MainActor var detail: String {
+        switch self {
+        case .none: L("未设置提醒或截止时间，纸边不显示时间条")
+        case .distant: L("日历 · 还剩一天以上")
+        case .today: L("时钟 · 剩余时间超过 1 小时，最多 24 小时")
+        case .soon: L("计时器 · 只剩最后 60 分钟")
+        case .expired: L("感叹号 · 提醒已到或已截止")
+        }
+    }
+}
+
 struct Dial: View {
     let urgency: Schedule.Urgency
+    var size: CGFloat = 14
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(0..<4, id: \.self) { index in
-                RoundedRectangle(cornerRadius: 0.85)
-                    .fill(index < urgency.rawValue ? Ink.tone(urgency) : Ink.rule)
-                    .frame(width: 3.4, height: 12)
-            }
-        }.accessibilityHidden(true)
+        Image(systemName: urgency.symbol).font(.system(size: size, weight: .medium))
+            .foregroundStyle(Ink.tone(urgency)).frame(width: size + 4, height: size + 1)
+            .accessibilityLabel(urgency.detail)
     }
 }
 
@@ -179,7 +208,7 @@ struct Tool: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .help(title)
+        .hoverHelp(title)
         .accessibilityLabel(title)
     }
 }

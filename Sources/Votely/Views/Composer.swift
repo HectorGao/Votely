@@ -69,6 +69,7 @@ struct Composer: View {
                         Text(L("全部便签"))
                     }.foregroundStyle(Ink.muted)
                 }.buttonStyle(KeyStyle(kind: .quiet, compact: true))
+                .hoverHelp(L("查看所有便签和已完成记录"))
                 HubMenu(workspace: workspace)
             }
             Tool(symbol: "xmark", title: busy ? L("停止并保留文字") : L("关闭并保留草稿")) { workspace.hide() }
@@ -149,7 +150,7 @@ struct Composer: View {
                     Image(systemName: "chevron.right").font(.system(size: 11))
                 }.padding(.horizontal, 10).frame(height: 32)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Ink.surface))
-            }.buttonStyle(.plain).help(L("逐条核对后再保存"))
+            }.buttonStyle(.plain).hoverHelp(L("逐条核对后再保存"))
         }
         if let caution = value.caution {
             VStack(alignment: .leading, spacing: 8) {
@@ -170,7 +171,7 @@ struct Composer: View {
             HStack(spacing: 5) {
                 Button { editor.beginTiming() } label: {
                     ScheduleLine(plan: value.schedule, now: workspace.now)
-                }.buttonStyle(.plain).help(L("调整时间"))
+                }.buttonStyle(.plain).hoverHelp(L("调整时间"))
                 Spacer(minLength: 0)
                 Tool(symbol: "xmark.circle", title: L("取消时间")) {
                     editor.draft.customSchedule = Schedule()
@@ -206,7 +207,7 @@ struct Composer: View {
                     Label(editor.draft.marked ? L("待办") : L("标为待办"), systemImage: editor.draft.marked ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(editor.draft.marked ? Ink.text : Ink.muted)
                         .font(.system(size: 12))
-                }.buttonStyle(.plain).padding(.leading, 3).help(L("放入「待办」分组，随手记也可以完成"))
+                }.buttonStyle(.plain).padding(.leading, 3).hoverHelp(L("放入「待办」分组，随手记也可以完成"))
             }
             Spacer()
             if editor.timing {
@@ -215,7 +216,7 @@ struct Composer: View {
             Button(editor.draft.target == nil ? L("钉到桌面") : L("保存修改")) { workspace.save(editor) }
                 .buttonStyle(KeyStyle(kind: .primary))
                 .disabled(editor.draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .help(L("保存  ⌘↩"))
+                .hoverHelp(L("保存  ⌘↩"))
         }
     }
 }

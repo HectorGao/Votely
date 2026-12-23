@@ -3,8 +3,8 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 MODE="${1:-run}"
 case "$MODE" in
-    run|--build-checks|--verify|--debug|--logs|--telemetry|--build|--smoke|--check-stack|--check-paper|--check-wheel|--check-controls|--check-minute|--check-guide|--check-english) ;;
-    *) echo "usage: $0 [--build|--build-checks|--verify|--smoke|--check-stack|--check-paper|--check-wheel|--check-controls|--check-minute|--check-guide|--check-english|--debug|--logs|--telemetry]" >&2; exit 2 ;;
+    run|--build-checks|--verify|--debug|--logs|--telemetry|--build|--smoke|--check-stack|--check-paper|--check-wheel|--check-controls|--check-minute|--check-guide|--check-english|--check-interactions) ;;
+    *) echo "usage: $0 [--build|--build-checks|--verify|--smoke|--check-stack|--check-paper|--check-wheel|--check-controls|--check-minute|--check-guide|--check-english|--check-interactions|--debug|--logs|--telemetry]" >&2; exit 2 ;;
 esac
 CONFIG="${CONFIGURATION:-debug}"
 APP="$PWD/dist/Votely.app"

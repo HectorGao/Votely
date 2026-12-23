@@ -200,6 +200,30 @@ public struct Board: Codable, Equatable, Sendable {
         close(id, as: .shelved, at: now)
     }
 
+    /// An undo token for one completed occurrence. A later occurrence may have
+    /// been edited or completed since, so never roll the whole board back.
+    public struct DeletedCompletion: Sendable {
+        fileprivate let note: Note
+        fileprivate let draft: Draft?
+        fileprivate let index: Int
+    }
+
+    @discardableResult
+    public mutating func deleteCompleted(_ id: UUID) -> DeletedCompletion? {
+        guard let index = notes.firstIndex(where: { $0.id == id && $0.isCompleted }) else { return nil }
+        // Keep the previous occurrence's link. Restoring it must not create
+        // a second repeating series when this occurrence no longer exists.
+        return DeletedCompletion(note: notes.remove(at: index),
+                                 draft: drafts.removeValue(forKey: id.uuidString), index: index)
+    }
+
+    public mutating func undoDeletion(_ deletion: DeletedCompletion) {
+        let note = deletion.note
+        guard !notes.contains(where: { $0.id == note.id }) else { return }
+        notes.insert(note, at: min(deletion.index, notes.count))
+        if let draft = deletion.draft { drafts[draft.key] = draft }
+    }
+
     private mutating func close(_ id: UUID, as reason: Note.Closure, at now: Date) {
         guard let i = notes.firstIndex(where: { $0.id == id && $0.active }) else { return }
         notes[i].archivedAt = now

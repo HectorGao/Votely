@@ -77,7 +77,9 @@ final class WindowManager {
         item.button?.target = target
         item.button?.action = action
         item.button?.setAccessibilityLabel(L("Votely 便签"))
-        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        // Use the press, just like opening a menu. Option may already be
+        // released by the time AppKit finishes tracking the mouse button.
+        item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         status = item
         updateStatus()
     }
@@ -99,8 +101,11 @@ final class WindowManager {
             button.setAccessibilityLabel(L(state.description))
             lastSymbol = state
         }
-        button.toolTip = workspace.availableVersion.map { L("Votely %@ 可用，点按查看更新", $0) }
-            ?? L("Votely · 点击查看便签，按住 ⌥ 点按隐藏或显示桌面")
+        let action = workspace.availableVersion.map { L("Votely %@ 可用，点按查看更新", $0) }
+            ?? L("Votely · 点按查看便签")
+        let gesture = workspace.desktopHidden ? L("按住 ⌥ 点按显示便签，右键新建") : L("按住 ⌥ 点按收起便签，右键新建")
+        let hint = action + "\n" + gesture
+        if button.toolTip != hint { button.toolTip = hint }
     }
 
     var statusInstalled: Bool { status?.button?.image?.isTemplate == true }
@@ -117,6 +122,8 @@ final class WindowManager {
     }
     #if DEBUG
     var statusIcon: NSImage? { status?.button?.image }
+    var testStatusButton: NSStatusBarButton? { status?.button }
+    var testToast: Panel? { toastPanel }
     #endif
 
     func styleChanged() {

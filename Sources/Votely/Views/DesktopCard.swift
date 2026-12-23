@@ -169,7 +169,7 @@ struct DesktopCard: View {
                 DragRegion(workspace: workspace, noteID: note.id, editsOnDoubleClick: true)
             }
         }
-        .help(clockOpen ? note.text : L("双击编辑，") + dragHint)
+        .hoverHelp(clockOpen ? L("设置时间") : L("双击编辑，") + dragHint)
         .accessibilityAction(named: L("编辑便签")) { workspace.editInPlace(note.id) }
     }
 
@@ -204,7 +204,7 @@ struct DesktopCard: View {
                 Spacer()
                 Button(L("取消")) { workspace.finishInline(cancel: true) }.buttonStyle(KeyStyle(kind: .quiet))
                 Button(L("保存")) { workspace.finishInline() }.buttonStyle(KeyStyle(kind: .primary))
-                    .help(L("保存时间 ⌘↩"))
+                    .hoverHelp(L("保存时间 ⌘↩"))
             }
         }
     }
@@ -259,7 +259,7 @@ struct DesktopCard: View {
                 DragRegion(workspace: workspace, noteID: note.id)
                     .frame(maxWidth: .infinity).frame(height: 28)
                     .overlay { Grip().allowsHitTesting(false) }
-                    .help(dragHint)
+                    .hoverHelp(dragHint)
                 Tool(symbol: focused ? "moon.fill" : "moon", title: focused ? L("退出专注") : L("只看这一张"),
                      selected: focused) { workspace.setFocus(focused ? nil : note.id) }
                 Tool(symbol: "pencil", title: L("编辑便签")) { workspace.editInPlace(note.id) }
@@ -302,7 +302,7 @@ struct DesktopCard: View {
                 }.font(.system(size: 12)).foregroundStyle(Ink.muted).frame(height: 26)
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .opacity(0.63)
-                .help(hasStack ? L("滚动翻页，点开查看这一叠的全部标题") : L("选择便签叠放"))
+                .hoverHelp(hasStack ? L("滚动翻页，点开查看这一叠的全部标题") : L("选择便签叠放"))
         } else {
             Text(L("已置顶")).font(.system(size: 12)).foregroundStyle(Ink.muted)
         }
@@ -348,27 +348,27 @@ struct DesktopCard: View {
                     }
                 }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.85).foregroundStyle(tone)
                     .contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).hoverHelp(labelSignal.detail + " · " + L("点按修改时间"))
             if let repeating = plan.repeatingLabel {
                 Button(action: editTime) {
                     Label(L(plan.regularReminder == nil ? "%@重复" : "%@重复 · 仅本次推迟", L(repeating)), systemImage: "repeat")
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).hoverHelp(L("重复规则"))
                     .font(.system(size: 12)).foregroundStyle(Ink.muted)
             }
             if plan.reminder != nil && plan.deadline != nil {
                 Button(action: editTime) {
                     Label(Stamp.reminder(plan, now: now), systemImage: plan.alertDue(at: now) ? "bell.badge" : "bell")
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).hoverHelp(L("点按修改时间"))
                     .font(.system(size: 12)).monospacedDigit()
                     .foregroundStyle(note.showsReminderOnEdge(at: now) ? Ink.tone(note.edgeSignal(at: now)) : Ink.muted)
             } else if let label = Stamp.lead(plan, now: now) {
                 Button(action: editTime) { Label(label, systemImage: "bell") }
-                    .buttonStyle(.plain).font(.system(size: 12)).monospacedDigit().foregroundStyle(Ink.muted)
+                    .buttonStyle(.plain).hoverHelp(L("点按修改时间")).font(.system(size: 12)).monospacedDigit().foregroundStyle(Ink.muted)
             }
             if let message = workspace.notificationNotice, let reminder = plan.reminder, reminder > now {
                 Button { workspace.settings(.notifications) } label: {
                     Label(message, systemImage: "bell.slash").font(.system(size: 12)).foregroundStyle(Ink.wine)
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).hoverHelp(L("通知设置…"))
             }
             if plan.alertDue(at: now), let deadline = plan.deadline, deadline > now, deadline.timeIntervalSince(now) < 600 {
                 let later = now.addingTimeInterval(600)
@@ -404,24 +404,24 @@ struct DesktopCard: View {
                 Button { workspace.editInPlace(note.id) } label: {
                     if compact { Image(systemName: "pencil") } else { Text(L("继续编辑")) }
                 }.buttonStyle(.plain).foregroundStyle(Ink.muted)
-                    .help(L("继续编辑")).accessibilityLabel(L("继续编辑"))
+                    .hoverHelp(L("继续编辑")).accessibilityLabel(L("继续编辑"))
             } else if loose && !focused && !plan.alertDue(at: now) {
                 Button { workspace.gather(note.id) } label: {
                     Label(L("按原序叠回"), systemImage: "square.stack")
                         .font(.system(size: 12)).foregroundStyle(Ink.muted)
-                }.buttonStyle(.plain).help(L("将这组便签按原顺序收回这里"))
+                }.buttonStyle(.plain).hoverHelp(L("将这组便签按原顺序收回这里"))
             } else if hasStack {
                 Button { workspace.cycle(note.id) } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "arrow.up.arrow.down")
                         if !compact { Text(L("滚动翻页")) }
                     }.font(.system(size: 12)).foregroundStyle(Ink.muted)
-                }.buttonStyle(.plain).help(L("滚轮或双指上下滑动，也可点按翻到下一张"))
+                }.buttonStyle(.plain).hoverHelp(L("滚轮或双指上下滑动，也可点按翻到下一张"))
                     .accessibilityLabel(L("下一张"))
             }
             if note.example != nil {
                 Button(L("收起示例")) { workspace.hideExamples() }
-                    .buttonStyle(KeyStyle(kind: .quiet, compact: true)).help(L("收起全部未改写的示例"))
+                    .buttonStyle(KeyStyle(kind: .quiet, compact: true)).hoverHelp(L("收起全部未改写的示例"))
             }
             Spacer()
             if plan.alertDue(at: now) {
@@ -430,7 +430,7 @@ struct DesktopCard: View {
             Button { workspace.complete(note.id) } label: {
                 Label(plan.repetition == nil ? L("完成") : L("完成本次"), systemImage: "checkmark")
             }.buttonStyle(KeyStyle(kind: plan.alertDue(at: now) ? .primary : .light))
-                .help(L("完成并移到「已完成」"))
+                .hoverHelp(L("完成并移到「已完成」"))
         }
     }
 
@@ -482,24 +482,23 @@ struct DesktopCard: View {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.frame(height: Self.step - 2).contentShape(Rectangle())
-            }.buttonStyle(.plain).help(L("翻到「%@」", String(item.title.prefix(32))))
+            }.buttonStyle(.plain).hoverHelp(L("翻到「%@」", String(item.title.prefix(32))))
             if let clock = Countdown(note: item, at: now) {
                 Button { workspace.editInPlace(item.id, timing: true) } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: clock.isReminder ? "bell" : "flag")
-                            .font(.system(size: 10.5))
+                        Dial(urgency: item.edgeSignal(at: now), size: 12)
                         Text(clock.label(in: AppLanguage.shared.current)).monospacedDigit()
                     }.font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Ink.tone(item.edgeSignal(at: now)))
                         .frame(height: 34).fixedSize().contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help(Stamp.edge(item, now: now) + L("，点按修改"))
+                .buttonStyle(.plain).hoverHelp(Stamp.edge(item, now: now) + L("，点按修改"))
                 .accessibilityLabel(L("%@，%@，修改时间", Stamp.edge(item, now: now), clock.label(in: AppLanguage.shared.current)))
             } else {
                 Button { workspace.reveal(item.id, preview: false) } label: {
                     Image(systemName: "chevron.up").font(.system(size: 10, weight: .medium)).foregroundStyle(Ink.muted)
                         .frame(width: 20, height: 32).contentShape(Rectangle())
-                }.buttonStyle(.plain).help(L("翻到「%@」", item.title))
+                }.buttonStyle(.plain).hoverHelp(L("翻到「%@」", String(item.title.prefix(32))))
             }
         }
         .foregroundStyle(Ink.text).padding(.horizontal, 13)
@@ -540,7 +539,7 @@ struct DesktopCard: View {
                 .foregroundStyle(Ink.muted).frame(width: Self.width - 36, height: overflowHeight)
                 .padding(.top, 22).background(RoundedRectangle(cornerRadius: 12).fill(Ink.surface))
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).help(L("优先翻到后面已到时间的便签"))
+        }.buttonStyle(.plain).hoverHelp(L("优先翻到后面已到时间的便签"))
     }
 }
 
@@ -556,7 +555,7 @@ struct CompleteButton: View {
                 .foregroundStyle(hover ? Ink.done : Ink.muted)
                 .frame(width: 22, height: 28).contentShape(Rectangle())
         }.buttonStyle(.plain).onHover { hover = $0 }
-            .help(L("完成「%@」", String(item.title.prefix(32))))
+            .hoverHelp(L("完成「%@」", String(item.title.prefix(32))))
             .accessibilityLabel(L("完成，%@", item.title))
     }
 }

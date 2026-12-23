@@ -78,7 +78,7 @@ struct SettingsView: View {
                             .font(.system(size: 13, weight: selected == entry ? .semibold : .regular))
                             .background(RoundedRectangle(cornerRadius: 8).fill(selected == entry ? Ink.paper : .clear))
                             .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).hoverHelp(L(entry.rawValue))
                 }
                 Spacer()
                 VStack(alignment: .leading, spacing: 6) {
@@ -179,25 +179,24 @@ struct SettingsView: View {
         Rule()
         VStack(alignment: .leading, spacing: 11) {
             Text(L("时间刻度")).fontWeight(.medium)
-            let levels: [Schedule.Urgency] = [.none, .distant, .today, .soon, .expired]
-            let labels = [L("无时间"), L("24 小时外"), L("24 小时内"), L("最后 1 小时"), L("已到时间")]
+            let examples: [(Schedule.Urgency, TimeInterval)] = [
+                (.none, 0), (.distant, 7 * 86400), (.today, 6 * 3600), (.soon, 1200), (.expired, 0)
+            ]
             HStack(spacing: 7) {
-                ForEach(levels.indices, id: \.self) { i in
-                    let level = levels[i]
-                    VStack(spacing: 7) {
-                        RoundedRectangle(cornerRadius: 5).fill(Ink.tone(level)).frame(height: 46)
-                            .overlay(alignment: .bottomLeading) {
-                                HStack(spacing: 3) {
-                                    if i == 0 { Capsule().frame(width: 14, height: 3) }
-                                    else {
-                                        ForEach(0..<i, id: \.self) { _ in
-                                            RoundedRectangle(cornerRadius: 1).frame(width: 3, height: 13)
-                                        }
-                                    }
-                                }.foregroundStyle(Ink.paper).padding(9)
-                            }
-                        Text(labels[i]).font(.system(size: 11.5)).foregroundStyle(Ink.muted).lineLimit(1)
+                ForEach(examples.indices, id: \.self) { i in
+                    let (level, seconds) = examples[i]
+                    VStack(spacing: 6) {
+                        VStack(spacing: 6) {
+                            Dial(urgency: level, size: 20)
+                            TimeRail(fraction: Countdown.fraction(remaining: seconds), urgency: level, compact: true)
+                                .padding(.horizontal, 8).opacity(level == .none ? 0 : 1)
+                        }
+                        .frame(maxWidth: .infinity).frame(height: 50)
+                        .background(Ink.tone(level).opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
+                        Text(level.label).font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Ink.tone(level)).lineLimit(1).minimumScaleFactor(0.9)
                     }
+                    .contentShape(Rectangle()).hoverHelp(level.detail)
                 }
             }
             hint(L("纸边的线越短，剩余时间越少。两道刻度代表 1 小时和 1 天。只设截止时间不会弹出提醒。"))

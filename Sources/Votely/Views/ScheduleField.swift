@@ -40,7 +40,7 @@ struct ScheduleField: View {
         .padding(2)
         .background(RoundedRectangle(cornerRadius: 7).fill(Ink.surface))
         .fixedSize()
-        .help(L("点选数字，上下滚动调整。双击日期打开日历。"))
+        .hoverHelp(L("点选数字，上下滚动调整。双击日期打开日历。"))
         .onChange(of: focus) { resetInput() }
         .task(id: digits) {
             guard !digits.isEmpty else { return }

@@ -18,7 +18,7 @@ struct ReminderCard: View {
             Surface(radius: 15) {
                 VStack(alignment: .leading, spacing: 13) {
                     HStack(spacing: 8) {
-                        Image(systemName: "bell.badge.fill")
+                        Image(systemName: "bell.badge.fill").hoverHelp(preview ? L("测试提醒") : L("到点提醒"))
                         Text(preview ? L("测试提醒") : L("到点提醒")).fontWeight(.semibold)
                         Text(Stamp.name(fire, now: workspace.now, today: true)).monospacedDigit()
                         Spacer()
@@ -34,7 +34,7 @@ struct ReminderCard: View {
                         Text(preview ? L("喝口水，休息一下") : note.text).lineLimit(3).multilineTextAlignment(.leading)
                             .font(.system(size: 19, weight: .semibold)).lineSpacing(3)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain).help(preview ? L("关闭测试提醒") : L("显示这张便签"))
+                    }.buttonStyle(.plain).hoverHelp(preview ? L("关闭测试提醒") : L("显示这张便签"))
                     if let due = note.schedule.deadline, due > workspace.now, due.timeIntervalSince(workspace.now) < 600 {
                         Text(L("推迟 10 分钟将晚于截止时间")).foregroundStyle(Ink.wine).font(.system(size: 12))
                     }
@@ -69,12 +69,13 @@ struct InlinePaper: View {
         Surface(radius: 14) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 7) {
-                    Image(systemName: "pencil.line").foregroundStyle(Ink.orange)
+                    Image(systemName: "pencil.line").foregroundStyle(Ink.orange).hoverHelp(L("编辑便签"))
                     Text(L("编辑便签")).fontWeight(.medium)
                     Spacer()
                     if let time = editor.draft.inlineReminder(for: note, now: workspace.now)?.schedule {
                         Label(Stamp.reminder(time, now: workspace.now), systemImage: "bell")
                             .monospacedDigit().foregroundStyle(Ink.tone(time.signal(at: workspace.now)))
+                            .hoverHelp(L("到点弹出提醒卡"))
                     } else if editor.schedule.anchor != nil {
                         Text(Stamp.primary(editor.schedule, now: workspace.now)).monospacedDigit()
                     }

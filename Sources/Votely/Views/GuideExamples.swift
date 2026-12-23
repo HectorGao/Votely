@@ -21,6 +21,7 @@ struct GuideStack: View {
                         sample(index, front: offset == 0)
                     }
                     .buttonStyle(.plain)
+                    .hoverHelp(L("翻到%@", samples[offset == 0 ? (index + 1) % 3 : index].title))
                     .zIndex(Double(3 - offset))
                     .accessibilityLabel(L("翻到%@", samples[offset == 0 ? (index + 1) % 3 : index].title))
                 }
@@ -46,7 +47,7 @@ struct GuideStack: View {
                 }
                 if front {
                     HStack {
-                        Label(sample.detail, systemImage: "clock").foregroundStyle(Ink.tone(level))
+                        Text(sample.detail).foregroundStyle(Ink.tone(level))
                         Spacer()
                     }.padding(.top, 6)
                 }
@@ -79,6 +80,7 @@ struct GuideMenu: View {
                             .background(Ink.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
                             .foregroundStyle(Ink.orange)
                     }.buttonStyle(.plain).contentShape(Rectangle()).accessibilityLabel(hidden ? L("显示示例") : L("收起示例"))
+                        .hoverHelp(hidden ? L("显示示例") : L("收起示例"))
                     Image(systemName: "wifi")
                     Text("09:41").monospacedDigit()
                 }.padding(.horizontal, 15).frame(height: 37).background(Ink.paper)
@@ -101,6 +103,7 @@ struct GuideMenu: View {
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain).accessibilityLabel(done ? L("恢复示例") : L("完成示例"))
+                                    .hoverHelp(done ? L("恢复示例") : L("完成示例"))
                                 Text(done ? L("已完成 · 再点一次恢复") : L("点圆圈，完成这件事"))
                                     .foregroundStyle(Ink.muted).font(.system(size: 12))
                             }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 17)

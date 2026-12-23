@@ -548,6 +548,17 @@ final class Workspace {
         if commit(next, ask: (note.schedule.reminder ?? .distantPast) > Date()) { windows?.peek(id) }
     }
 
+    func deleteCompleted(_ id: UUID) {
+        var next = board
+        guard let deletion = next.deleteCompleted(id), commit(next) else { return }
+        windows?.toast(L("已删除完成记录"), action: L("撤销")) { [weak self] in
+            guard let self else { return }
+            var current = self.board
+            current.undoDeletion(deletion)
+            _ = self.commit(current)
+        }
+    }
+
     func snooze(_ id: UUID) {
         var next = board
         let date = Date()

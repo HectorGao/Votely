@@ -761,6 +761,10 @@ import UserNotifications
                 app.setLanguage(.english)
             }
             switch environment["VOTELY_CHECK_MODE"] {
+            case "--check-interactions":
+                let suite = InteractionChecks(app: app, windows: windows)
+                defer { log += suite.report }
+                try await suite.run(create: create, snap: snap, click: click)
             case "--check-english":
                 let suite = EnglishChecks(app: app, windows: windows)
                 defer { log += suite.report }

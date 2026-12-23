@@ -39,9 +39,9 @@ struct ScheduleEditor: View {
                 let compact = onPaper && AppLanguage.shared.current == .english
                 HStack(spacing: onPaper ? 8 : 18) {
                     if compact {
-                        Image(systemName: "repeat").foregroundStyle(Ink.muted).help(L("重复提醒"))
+                        Image(systemName: "repeat").foregroundStyle(Ink.muted).hoverHelp(L("重复提醒"))
                     } else {
-                        Label(L("重复"), systemImage: "repeat").foregroundStyle(Ink.muted).fixedSize()
+                        Label(L("重复"), systemImage: "repeat").foregroundStyle(Ink.muted).fixedSize().hoverHelp(L("重复规则"))
                     }
                     Picker(L("重复提醒"), selection: Binding<RepeatRule?>(
                         get: { plan.repetition }, set: { editor.setRepeat($0, now: now) })) {
@@ -69,7 +69,7 @@ struct ScheduleEditor: View {
             }
             HStack(spacing: 6) {
                 Button(L("10 分钟后")) { editor.setReminder(Date().addingTimeInterval(600)) }
-                    .help(L("从现在起 10 分钟后提醒"))
+                    .hoverHelp(L("从现在起 10 分钟后提醒"))
                 if let deadline = plan.deadline, !plan.allDay {
                     if deadline.timeIntervalSince(now) > 900 {
                         Button(L("提前 15 分钟")) { editor.setReminder(deadline.addingTimeInterval(-900)) }
@@ -99,6 +99,7 @@ struct ScheduleEditor: View {
             Toggle(isOn: isOn) {
                 Label(text, systemImage: symbol).labelStyle(.titleAndIcon)
             }.toggleStyle(.checkbox).fixedSize()
+                .hoverHelp(symbol == "bell" ? L("到点弹出提醒卡") : L("只改变颜色，不弹出提醒"))
             Spacer(minLength: 4)
             if isOn.wrappedValue {
                 ScheduleField(title: text, date: date, allDay: allDay, small: onPaper, weekdaysOnly: weekdaysOnly)

@@ -83,11 +83,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func statusPressed() {
-        if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
+        let event = NSApp.currentEvent
+        // Some menu bar events arrive without device flags. Also consult
+        // the current session flags, which include either Option key.
+        let option = event?.modifierFlags.contains(.option) == true ||
+            NSEvent.modifierFlags.contains(.option) ||
+            CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate)
+        if option {
             workspace.setDesktopHidden(!workspace.desktopHidden)
+            if windows.hub.isVisible && workspace.page != .compose { workspace.hide() }
         } else if let guide = windows.guideWindow, guide.session.busy {
             guide.makeKeyAndOrderFront(nil)
-        } else if NSApp.currentEvent?.type == .rightMouseUp {
+        } else if event?.type == .rightMouseDown || event?.type == .rightMouseUp {
             workspace.compose()
         } else if windows.hub.isVisible && workspace.page == .list && workspace.voice.phase == .ready {
             workspace.hide()

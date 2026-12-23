@@ -14,7 +14,7 @@ struct LanguagePicker: View {
             }
             .labelsHidden().pickerStyle(.menu).controlSize(.small)
         }
-        .help(L("切换界面语言，不改变口述语言"))
+        .hoverHelp(L("切换界面语言，不改变口述语言"))
         .disabled(workspace.voice.phase != .ready)
     }
 }

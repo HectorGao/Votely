@@ -9,7 +9,7 @@ struct SplitEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 8) {
-                Image(systemName: "square.stack")
+                Image(systemName: "square.stack").hoverHelp(L("逐条核对后再保存"))
                 Text(L("拆成 %ld 张待办", parts.count)).font(.system(size: 15, weight: .semibold))
                 Spacer()
                 Text(L("每行一张，可直接修改")).foregroundStyle(Ink.muted).font(.system(size: 12))
@@ -45,11 +45,11 @@ struct SplitEditor: View {
             Rule()
             HStack {
                 Button(L("保留原文")) { editor.cancelSplit() }.buttonStyle(KeyStyle(kind: .quiet))
-                    .help(L("返回最初的原文，放弃本次拆分的修改"))
+                    .hoverHelp(L("返回最初的原文，放弃本次拆分的修改"))
                 Spacer()
                 Button(L("保存 %ld 张", parts.count)) { workspace.save(editor) }
                     .disabled(parts.count < 2 || parts.contains { $0.text.isEmpty })
-                    .buttonStyle(KeyStyle(kind: .primary)).help(L("保存到桌面  ⌘↩"))
+                    .buttonStyle(KeyStyle(kind: .primary)).hoverHelp(L("保存到桌面  ⌘↩"))
             }
         }
     }

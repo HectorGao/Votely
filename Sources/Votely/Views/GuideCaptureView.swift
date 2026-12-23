@@ -67,6 +67,7 @@ struct GuideCaptureView: View {
             }
             .buttonStyle(.plain).disabled(session.busy && !recording)
             .accessibilityLabel(recording ? L("结束口述并生成便签") : L("开始口述"))
+            .hoverHelp(recording ? L("结束口述并生成便签") : L("开始口述"))
             .background {
                 if recording {
                     VoiceLevel(level: voice.level).frame(width: 238, height: 50)
@@ -213,7 +214,8 @@ private struct GuideReceipt: View {
                     Text(note.isCompleted ? L("已完成") : L("已收起")).foregroundStyle(Ink.done)
                 } else if let countdown = Countdown(note: note, at: now) {
                     HStack(spacing: 6) {
-                        Image(systemName: countdown.isReminder ? "bell" : "clock")
+                        Dial(urgency: note.edgeSignal(at: now), size: single ? 13 : 11)
+                            .hoverHelp(note.edgeSignal(at: now).detail)
                         Text(Stamp.edge(note, now: now)).lineLimit(1)
                         Spacer()
                         Text(countdown.label(in: AppLanguage.shared.current)).fontWeight(.medium)
