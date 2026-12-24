@@ -589,7 +589,7 @@ final class Workspace {
     func choose(_ choice: TimeChoice, for id: UUID) {
         guard choice.time > Date() else { editInPlace(id, timing: true); return }
         var next = board
-        next.setSchedule(choice.schedule, for: id)
+        next.choose(choice, for: id)
         if commit(next, ask: choice.isReminder) { syncEditorTime(id) }
     }
 

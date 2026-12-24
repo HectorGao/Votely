@@ -65,7 +65,7 @@ internal sealed class SettingsWindow : PanelWindow
             nav.Children.Add(button);
             nav.Children.Add(Gap(6));
         }
-        SwitchLanguage = Hint(Btn(Chinese ? "简体中文    /    EN" : "English    /    中", () =>
+        SwitchLanguage = Hint(Btn(Chinese ? "简体中文    /    EN" : "English    /    ZH", () =>
         {
             App.ChangeLanguage(!Chinese);
             Draw();
@@ -106,7 +106,8 @@ internal sealed class SettingsWindow : PanelWindow
         var track = Pad(thumb,3,3,on ? Accent : Muted,12);
         track.Width = 42;
         var button = Tool(track,name + " · " + (on ? T("开","On") : T("关","Off")),action);
-        button.Width = 54;
+        button.Padding = new Thickness(5,4,5,4);
+        button.Width = 56;
         return button;
     }
     private static void Launch(string uri)
@@ -137,7 +138,7 @@ internal sealed class SettingsWindow : PanelWindow
             App.Zoom(e.NewValue,!Zoom.IsMouseCaptureWithin);
         };
         Zoom.LostMouseCapture += (_,_) => App.Zoom(Zoom.Value,true);
-        var scale = Row(Heading(scaleName), H(Zoom,Gap(1,6),amount,Btn(T("重置","Reset"),() => Zoom.Value = 1)));
+        var scale = Row(Heading(scaleName), H(Zoom,Gap(1,6),amount,Btn(T("重置","Reset"),() => Zoom.Value = 1.0)));
         var visible = T("显示桌面便签","Show notes on desktop");
         var top = T("在所有窗口上方显示","Always on top");
         bool examples = Data.Active.Any(n => n.Example);
@@ -255,6 +256,7 @@ internal sealed class SettingsWindow : PanelWindow
             updates.State == UpdateState.Available ? T("下载更新","Download update") : T("检查更新","Check for updates");
         var action = Btn(label,() => { if (ready) _ = updates.Install(true); else _ = updates.Check(true); },true);
         action.IsEnabled = !updates.Busy && (!ready || App.RestartSafe);
+        action.VerticalAlignment = VerticalAlignment.Center;
         return Stack(Pad(Row(Stack(Brand(31),Gap(8),Help(ReleaseInfo.Installed + "   ·   Windows x64")),action),16,14,Surface,12),
             Gap(12), Help(updates.Status), Gap(9),Rule(),Gap(9),
             Row(Caption(check,T("启动时及每小时检查 GitHub 正式版。","Checks stable GitHub releases on startup and hourly.")),ToggleCheck),

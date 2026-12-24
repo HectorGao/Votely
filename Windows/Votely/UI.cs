@@ -141,10 +141,10 @@ internal static class UI
     public static Border Rule() => new() { Height = 1, Background = Edge, Margin = new Thickness(0, 10, 0, 10) };
     public static TextBox Field(string value, string name, int lines = 1)
     {
-        var box = new TextBox { Text = value, Foreground = Ink, Background = Surface, BorderThickness = new Thickness(0),
-            FontSize = lines > 1 ? 16 : 13, AcceptsReturn = lines > 1, Padding = new Thickness(9,7,9,7),
+        var box = new TextBox { Text = value, Foreground = Ink, Background = lines > 1 ? Paper : Surface, BorderThickness = new Thickness(0),
+            FontSize = lines > 1 ? 17 : 13, AcceptsReturn = lines > 1, Padding = lines > 1 ? new Thickness(0,4,0,4) : new Thickness(9,7,9,7),
             TextWrapping = lines > 1 ? TextWrapping.Wrap : TextWrapping.NoWrap, CaretBrush = Ink,
-            VerticalContentAlignment = VerticalAlignment.Center, MinLines = lines, MaxLines = lines,
+            VerticalContentAlignment = lines > 1 ? VerticalAlignment.Top : VerticalAlignment.Center, MinLines = lines, MaxLines = lines,
             VerticalScrollBarVisibility = lines > 1 ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled };
         AutomationProperties.SetName(box, name);
         return box;

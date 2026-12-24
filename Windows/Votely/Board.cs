@@ -47,6 +47,8 @@ internal sealed class Note
     [DataMember] public bool NeedsTime;
     [DataMember] public bool TimeOnly;
     [DataMember] public string ChoiceText;
+    [DataMember] public DateTime? ChoiceDayEnd;
+    public DateTime DisplayChoice(int index) => Choices[index].AddMinutes(ChoiceOffsets?[index] ?? LeadMinutes ?? 0);
 
     public DateTime? DisplayDeadline => AllDay ? Deadline?.AddSeconds(-1) : Deadline;
     public bool Task => Marked || Reminder.HasValue || Deadline.HasValue;
@@ -71,8 +73,11 @@ internal sealed class Note
         var time = Choices[index];
         var lead = ChoiceOffsets?[index] ?? LeadMinutes;
         var title = string.IsNullOrEmpty(ChoiceText) ? Text : ChoiceText;
+        if (title != Text) Original ??= Text;
+        var end = ChoiceDayEnd;
         Edit(title, AlarmChoice ? time : null, AlarmChoice ? time.AddMinutes(lead ?? 0) : time, Repeat.Once);
         if (AlarmChoice && !lead.HasValue) Deadline = null;
+        if (end.HasValue) { AllDay = true; Deadline = end; }
         LeadMinutes = lead;
         ChoiceOffsets = null;
     }
@@ -89,7 +94,7 @@ internal sealed class Note
         if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException(nameof(text));
         Text = text.Trim();
         if (reminder != Reminder || repeat != Repeat) { Acknowledged = false; Regular = null; LeadMinutes = null; }
-        NeedsTime = TimeOnly = false; Choices = null; ChoiceText = null;
+        NeedsTime = TimeOnly = false; Choices = null; ChoiceText = null; ChoiceDayEnd = null;
         if (deadline != Deadline) AllDay = false;
         Reminder = reminder;
         Deadline = deadline;

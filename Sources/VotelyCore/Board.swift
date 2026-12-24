@@ -254,6 +254,15 @@ public struct Board: Codable, Equatable, Sendable {
         reveal(id)
     }
 
+    public mutating func choose(_ choice: TimeChoice, for id: UUID) {
+        guard let i = notes.firstIndex(where: { $0.id == id && $0.active }), notes[i].choices.contains(choice) else { return }
+        if let title = choice.taskText {
+            if notes[i].original == nil { notes[i].original = notes[i].text }
+            notes[i].text = title
+        }
+        setSchedule(choice.schedule, for: id)
+    }
+
     public mutating func setSchedule(_ schedule: Schedule, for id: UUID) {
         guard let i = notes.firstIndex(where: { $0.id == id && $0.active }) else { return }
         let previous = notes[i].schedule

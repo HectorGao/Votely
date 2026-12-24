@@ -92,7 +92,15 @@ internal static class WindowsChecks
         if (Environment.GetEnvironmentVariable("VOTELY_TEST_NOTIFICATIONS") == "1")
         {
             var service = app.SystemAlerts;
-            if (service.Enable())
+            Log("Notification host · interactive " + Environment.UserInteractive + " · explorer " + Process.GetProcessesByName("explorer").Length);
+            var enabled = service.Enable();
+            if (!enabled)
+            {
+                Log("Initial registration · " + service.LastFailure);
+                await Task.Delay(1800);
+                enabled = service.Enable();
+            }
+            if (enabled)
             {
                 try
                 {
@@ -318,6 +326,15 @@ internal static class WindowsChecks
         Check(adjusted.Reminder == jan8.AddHours(10) && adjusted.Original == rawDate, "manually chosen reminder takes priority");
         app.Complete(adjusted.Id);
         app.ChangeLanguage(false);
+        hub.Compose();
+        hub.Input.Text = jan8.Year + "-01-08 Present the slides";
+        await Snap(hub, "typed-en");
+        Press(hub.SaveButton);
+        var englishTask = app.Data.Active.Single();
+        Check(englishTask.Text == "Present the slides" && englishTask.AllDay && englishTask.Reminder == jan8.AddHours(9),
+            "typed ISO calendar date and English task");
+        await Snap(app.Sheets[englishTask.Group], "typed-paper-en");
+        app.Complete(englishTask.Id);
         if (examples)
         {
             hub.Compose();
@@ -402,7 +419,7 @@ internal static class WindowsChecks
         Check(!hub.IsVisible && settings.IsVisible, "settings have their own window");
         await Snap(settings, "settings");
         settings.Zoom.Value = 1.2;
-        Check(app.File.Read().Zoom == 1.2, "resize all notes from settings");
+        Check(Math.Abs(app.File.Read().Zoom - 1.2) < 0.0001, "resize all notes from settings");
         settings.Zoom.Value = 1;
         settings.Select(Preference.Shortcuts);
         await Snap(settings, "settings-keys");

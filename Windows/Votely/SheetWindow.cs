@@ -183,7 +183,7 @@ internal sealed class SheetWindow : SurfaceWindow
             var choices = new WrapPanel();
             foreach (int index in Enumerable.Range(0,n.Choices.Length))
                 if (n.Choices[index] > DateTime.Now)
-                    choices.Children.Add(Btn(DateLabel(n.Choices[index]), () => session.Choose(n.Id, index)));
+                    choices.Children.Add(Btn(DateLabel(n.DisplayChoice(index)), () => session.Choose(n.Id, index)));
             content.Children.Add(Text(T("确认时间","Choose a time"), 12, Accent));
             content.Children.Add(choices);
         }

@@ -92,3 +92,35 @@ func typeCalendarTasks(_ raw: String) throws {
         #expect(typed(text).text == text)
     }
 }
+
+@Test func explicitTypedTimeTakesPrecedence() {
+    let clock = typed("2027年1月8日15:00做汇报，14:00提醒我")
+    #expect(clock.text == "做汇报")
+    #expect(clock.schedule == Schedule(reminder: jan(8,14), deadline: jan(8,15)))
+    let early = typed("2027年1月8号要做ppt汇报，提前一天提醒我")
+    #expect(early.schedule == Schedule(reminder: jan(7,9), deadline: jan(9), allDay: true))
+    #expect(typed("2027年1月8日15:00做汇报，16:00提醒我").schedule == Schedule())
+    #expect(typed("2027-01-08 Present the slides").schedule == Schedule(reminder: jan(8,9), deadline: jan(9), allDay: true))
+    #expect(typed("2027-01-08 15:00 Present the slides").schedule.reminder == jan(8, 14,45))
+    #expect(typed("2027-01-08 A quiet day").schedule == Schedule())
+}
+
+@Test func typedChoiceShowsTheEventAndKeepsItsDeadline() throws {
+    var draft = Draft(now: today)
+    draft.text = "2027年1月8号三点做汇报"
+    let pm = try #require(draft.resolved(calendar: local).choices.last)
+    #expect(pm.displayedTime == jan(8, 15))
+    var board = Board()
+    let pending = board.save(draft, now: today, calendar: local)
+    let id = try #require(pending)
+    board.choose(pm, for: id)
+    #expect(board.note(id)?.original == draft.text)
+    #expect(board.note(id)?.text == "做汇报")
+    #expect(board.note(id)?.schedule.reminder == jan(8, 14,45))
+    #expect(board.note(id)?.schedule.deadline == jan(8, 15))
+    draft.text = "2027年1月8号做汇报，八点提醒我"
+    let am = try #require(draft.resolved(calendar: local).choices.first)
+    draft.choose(am)
+    #expect(draft.text == "做汇报")
+    #expect(draft.resolved(calendar: local).schedule == Schedule(reminder: jan(8, 8), deadline: jan(9), allDay: true))
+}

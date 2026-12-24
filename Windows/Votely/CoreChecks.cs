@@ -47,6 +47,19 @@ internal static class CoreChecks
               One("2027年1月8日做汇报，不用提醒").AllDay, "date stays with task and respects opt out");
         Check(One("2027年2月29日要做汇报").Edge == null && One("如果2027年1月8日要做汇报").Edge == null &&
               One("2027年1月8日已完成汇报").Edge == null, "no automatic time for invalid date, condition or history");
+        var decision = One("2027年1月8日三点要做汇报");
+        Check(decision.DisplayChoice(1) == jan8.AddHours(15),"clock choices show the event rather than the offset");
+        decision.UseChoice(1);
+        Check(decision.Text == "做汇报" && decision.Reminder == jan8.AddHours(14.75) && decision.Deadline == jan8.AddHours(15),
+            "choosing PM applies the title, alert and deadline");
+        var dayChoice = One("2027年1月8日做汇报，八点提醒我");
+        dayChoice.UseChoice(0);
+        Check(dayChoice.AllDay && dayChoice.Deadline == jan8.AddDays(1) && dayChoice.Reminder == jan8.AddHours(8),
+            "confirm an ambiguous alarm on an all-day task");
+        var custom = One("2027年1月8日15:00做汇报，14:00提醒我");
+        Check(custom.Reminder == jan8.AddHours(14) && custom.Deadline == jan8.AddHours(15),"custom reminder overrides the inferred lead");
+        Check(One("2027年1月8号要做ppt汇报，提前一天提醒我").Reminder == jan8.AddDays(-1).AddHours(9) &&
+              One("2027-01-08 Present the slides").Reminder == jan8.AddHours(9), "custom day lead and English task");
         var silent = One("明天下午五点前交稿");
         Check(silent.Text == "交稿" && silent.Deadline == now.AddHours(32) && silent.Reminder == null, "silent deadline");
         var lead = One("明天下午三点开会，提前半个小时提醒我。");

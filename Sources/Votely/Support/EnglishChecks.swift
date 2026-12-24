@@ -161,6 +161,14 @@ import VotelyCore
         app.editor.beginSplit()
         try await snap(windows.hub, "split", 260)
         app.discard()
+        app.compose()
+        let year = Calendar.current.component(.year, from: Date()) + 1
+        app.editor.type("\(year)-01-08 Present the slides")
+        let dayOfReport = Calendar.current.date(from: DateComponents(year: year, month: 1, day: 8, hour: 9))!
+        try check(app.editor.parsed.text == "Present the slides" && app.editor.schedule.reminder == dayOfReport &&
+                  app.editor.schedule.allDay, "ISO date and typed English task show the calendar preview")
+        try await snap(windows.hub, "typed-preview", 260)
+        app.discard()
         app.complete(work)
         app.showList(.completed)
         try await snap(windows.hub, "completed", 300)

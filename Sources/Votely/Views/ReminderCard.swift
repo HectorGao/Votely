@@ -35,6 +35,11 @@ struct ReminderCard: View {
                             .font(.system(size: 19, weight: .semibold)).lineSpacing(3)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).hoverHelp(preview ? L("关闭测试提醒") : L("显示这张便签"))
+                    if !preview, note.schedule.deadline != nil {
+                        Label(Stamp.deadline(note.schedule, now: workspace.now), systemImage: "flag")
+                            .font(.system(size: 12)).monospacedDigit()
+                            .foregroundStyle(Ink.tone(note.schedule.urgency(at: workspace.now)))
+                    }
                     if let due = note.schedule.deadline, due > workspace.now, due.timeIntervalSince(workspace.now) < 600 {
                         Text(L("推迟 10 分钟将晚于截止时间")).foregroundStyle(Ink.wine).font(.system(size: 12))
                     }

@@ -422,7 +422,7 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
             {
                 var buttons = new WrapPanel();
                 foreach (int i in Enumerable.Range(0,first.Choices.Length))
-                    buttons.Children.Add(Btn(DateLabel(first.Choices[i]), () =>
+                    buttons.Children.Add(Btn(DateLabel(first.DisplayChoice(i)), () =>
                     {
                         if (first.Choices[i] <= DateTime.Now) { Preview(); return; }
                         var original = Input.Text;

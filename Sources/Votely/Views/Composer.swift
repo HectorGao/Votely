@@ -158,8 +158,8 @@ struct Composer: View {
                 if !value.choices.isEmpty {
                     HStack(spacing: 6) {
                         ForEach(value.choices, id: \.time) { choice in
-                            Button(Stamp.name(choice.time, now: workspace.now, today: true)) {
-                                editor.draft.customSchedule = choice.schedule
+                            Button(Stamp.name(choice.displayedTime, now: workspace.now, today: true)) {
+                                editor.draft.choose(choice)
                             }.buttonStyle(KeyStyle(compact: true))
                         }
                         Button(L("仅保留文字")) { editor.draft.customSchedule = Schedule() }

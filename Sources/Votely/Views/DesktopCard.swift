@@ -385,7 +385,7 @@ struct DesktopCard: View {
                 .font(.system(size: 12)).foregroundStyle(Ink.muted)
             HStack(spacing: 6) {
                 ForEach(upcoming, id: \.time) { choice in
-                    Button(Stamp.name(choice.time, now: now, today: true)) { workspace.choose(choice, for: note.id) }
+                    Button(Stamp.name(choice.displayedTime, now: now, today: true)) { workspace.choose(choice, for: note.id) }
                         .buttonStyle(KeyStyle(compact: true))
                 }
                 if upcoming.isEmpty {

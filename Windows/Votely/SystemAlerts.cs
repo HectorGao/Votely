@@ -37,6 +37,7 @@ internal sealed class SystemAlerts
     internal bool Enable()
     {
         if (!Supported) return false;
+        string step = "shortcut";
         try
         {
             if (!registered)
@@ -44,11 +45,14 @@ internal sealed class SystemAlerts
                 Shortcut.Register(identity,testing);
                 registered = true;
             }
-            var setting = Channel.Setting;
+            step = "channel";
+            var sender = Channel;
+            step = "permission";
+            var setting = sender.Setting;
             unavailable = setting != NotificationSetting.Enabled;
             LastFailure = unavailable ? setting.ToString() : null;
         }
-        catch (Exception ex) { Failed(ex); }
+        catch (Exception ex) { Failed(ex); LastFailure = step + " · " + LastFailure; }
         return !unavailable;
     }
 
@@ -145,6 +149,9 @@ internal sealed class SystemAlerts
         [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
         private static extern void SetCurrentProcessExplicitAppUserModelID(string id);
 
+        [DllImport("shell32.dll",CharSet = CharSet.Unicode,ExactSpelling = true)]
+        private static extern void SHChangeNotify(int change,uint flags,string path,IntPtr unused);
+
         [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         private interface IShellLinkW
         {
@@ -194,6 +201,9 @@ internal sealed class SystemAlerts
                 finally { Marshal.FreeCoTaskMem(value.Pointer); }
                 store.Commit();
                 ((IPersistFile)link).Save(name,true);
+                // Let the shell notice the shortcut before the first toast,
+                // including on a fresh profile with an empty Start menu.
+                SHChangeNotify(0x00000002,0x00001005,name,IntPtr.Zero);
             }
             finally { Marshal.ReleaseComObject(link); }
         }

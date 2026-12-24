@@ -61,6 +61,12 @@ jobs:
           }
           $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant()
           [System.IO.File]::WriteAllText("$exe.sha256", "$hash  $name`n", [System.Text.Encoding]::ASCII)
+      - name: Check a cancelled upgrade and a real portable replacement
+        env:
+          VOTELY_RUNNER: ${{ runner.environment }}
+        run: |
+          $package = Get-ChildItem -Path dist/windows -Filter '*.exe' -File
+          ./Windows/Checks/CheckUpgrade.ps1 -Executable $package.FullName
       - name: Collect the isolated test windows and report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
