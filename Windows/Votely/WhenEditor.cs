@@ -290,11 +290,11 @@ internal sealed class WhenEditor
         return null;
     }
 
-    public bool ReadInto(Note target, string text, out string problem)
+    public bool ReadInto(Note target, string text, out string problem, bool editingExisting = false)
     {
         var plan = Snapshot();
         problem = Issue(plan);
-        if (problem != null && (plan == null || plan.Reminder != target.Reminder || plan.Deadline != target.Deadline))
+        if (problem != null && (plan == null || !editingExisting || plan.Reminder != target.Reminder || plan.Deadline != target.Deadline || plan.Repeat != target.Repeat))
             return false;
         target.Edit(text, plan.Reminder, plan.Deadline, plan.Repeat);
         target.AllDay = plan.AllDay;

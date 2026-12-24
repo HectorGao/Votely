@@ -3,7 +3,7 @@ import Foundation
 /// Suggestions remain editable. Only clear, complete tasks qualify for hands-free capture.
 public enum TaskSplitter {
     private static let verb = "(?:把|去|给|发|交|提交|写|做|买|带|取|拿|订|预订|预约|整理|检查|查|核对|确认|处理|联系|回复|回|更新|准备|打印|寄|交付|开会|看|读|完成|付|还|打|备份|安排|问|修改|复核|发送|洗|换|修|吃|喝|接|送|浇|收|跑|练|记得|提醒我)"
-    fileprivate static let action = try! NSRegularExpression(pattern: "^(?:先|记得|我要|需要)?\(verb)")
+    static let action = try! NSRegularExpression(pattern: "^(?:先|记得|我要|需要)?\(verb)")
     private static let boundary = try! NSRegularExpression(
         pattern: "(?:[，,、。；;\\n]\\s*)?(?:然后再?|接着|接下来|最后再?|另外再?|还有|还要|再(?=\(verb)))|[，,、。；;\\n]+")
     private static let number = try! NSRegularExpression(
@@ -30,7 +30,8 @@ public enum TaskSplitter {
                 let content = interpretation.text
                 let beginsAction = action.firstMatch(in: content, range: NSRange(content.startIndex..., in: content)) != nil
                 let explicit = joiner.contains(where: { "；;\n".contains($0) || $0.isLetter })
-                let currentIsTimeOnly = interpretation.timeOnly || clause.hasPrefix("提前") || clause.hasPrefix("截止前")
+                let currentIsTimeOnly = interpretation.timeOnly || MandarinTime.isDatePrefix(clause)
+                    || clause.hasPrefix("提前") || clause.hasPrefix("截止前")
                 if pieces.isEmpty || ((explicit || beginsAction) && !previousIsTimeOnly && !currentIsTimeOnly) {
                     pieces.append(clause)
                 } else {

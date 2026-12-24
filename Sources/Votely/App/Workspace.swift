@@ -443,7 +443,7 @@ final class Workspace {
         _ = flush()
         let base = Draft(note: note)
         let draft = board.drafts[base.key] ?? base
-        let next = Editor(draft)
+        let next = Editor(draft, recognizeFirstEdit: note != nil && draft == base && note?.schedule.anchor == nil)
         next.changed = { [weak self, weak next] value in
             if self?.editor === next { self?.cache(value) }
         }

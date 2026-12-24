@@ -17,6 +17,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="System.Drawing" />
+    <Reference Include="System.Net.Http" />
     <Reference Include="System.IO.Compression" />
     <EmbeddedResource Include="../.speech/mandarin.zip" LogicalName="Votely.Mandarin.zip" />
     <Reference Include="System.Runtime.Serialization" />
@@ -26,6 +27,11 @@
     <Reference Include="WindowsBase" />
     <Reference Include="PresentationCore" />
     <Reference Include="PresentationFramework" />
+    <PackageReference Include="Microsoft.Windows.SDK.Contracts" Version="10.0.26100.1" PrivateAssets="all" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" PrivateAssets="all" GeneratePathProperty="true" />
+    <EmbeddedResource Include="$(PkgBouncyCastle_Cryptography)/lib/net461/BouncyCastle.Cryptography.dll" LogicalName="Votely.BC.dll" />
+    <EmbeddedResource Include="$(PkgBouncyCastle_Cryptography)/LICENSE.md" LogicalName="Votely.BC-LICENSE" />
+    <EmbeddedResource Include="ReleasePublicKey.txt" LogicalName="Votely.ReleasePublicKey" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
   <Target Name="RequireSpeech" BeforeTargets="PrepareForBuild" Condition="!Exists('../.speech/mandarin.zip')">

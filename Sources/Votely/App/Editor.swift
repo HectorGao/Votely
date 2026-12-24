@@ -24,7 +24,11 @@ final class Editor: Identifiable {
     @ObservationIgnored private var beforeText: String?
     @ObservationIgnored private var timingText: String?
 
-    init(_ draft: Draft) { self.draft = draft }
+    @ObservationIgnored private var recognizeFirstEdit: Bool
+    init(_ draft: Draft, recognizeFirstEdit: Bool = false) {
+        self.draft = draft
+        self.recognizeFirstEdit = recognizeFirstEdit
+    }
     var parsed: Interpretation { draft.resolved() }
     var schedule: Schedule { draft.customSchedule ?? parsed.schedule }
     var suggestions: [String] { TaskSplitter.suggest(draft.text, now: draft.reference) }
@@ -42,12 +46,20 @@ final class Editor: Identifiable {
     }
 
     func type(_ value: String) {
+        if recognizeFirstEdit && draft.text != value {
+            recognizeFirstEdit = false
+            if !timing && draft.customSchedule?.anchor == nil {
+                draft.reference = Date()
+                draft.customSchedule = nil
+            }
+        }
         if draft.text.isEmpty && !value.isEmpty { draft.reference = Date() }
         draft.text = value
     }
 
     func beginTiming() {
         guard !timing else { return }
+        recognizeFirstEdit = false
         beforeTiming = draft.customSchedule
         beforeText = draft.text
         useParsedTime()

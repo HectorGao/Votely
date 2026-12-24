@@ -384,10 +384,22 @@ internal sealed class SheetWindow : SurfaceWindow
             Dispatcher.BeginInvoke(new Action(() => { if (Editing) { UpdateLayout(); Place(Left,Top); } }));
             DraftSoon();
         };
-        if (BodyInput != null) BodyInput.TextChanged += (_, _) => DraftSoon();
+        var preview = Text("", 12, Muted);
+        void PreviewTime()
+        {
+            var parsed = ParseEdit(n);
+            preview.Text = Times(parsed ?? n);
+            preview.Visibility = preview.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            preview.Foreground = Tone(Countdown.Level((parsed ?? n).Edge, DateTime.Now));
+        }
+        if (BodyInput != null)
+        {
+            PreviewTime();
+            BodyInput.TextChanged += (_, _) => { PreviewTime(); DraftSoon(); };
+        }
         var title = Text(time ? n.Title : T("编辑便签","Edit note"), 15, Ink, true, true);
         var view = Stack(Row(title, Icon("close", T("取消修改","Cancel changes"), ExitEdit)), Gap(9),
-            time ? (UIElement)Clock.View : BodyInput, Gap(),
+            time ? (UIElement)Clock.View : Stack(BodyInput, Gap(5), preview), Gap(),
             Row(Text("Ctrl + Enter", 12, Muted), H(Btn(T("取消","Cancel"), ExitEdit, quiet: true),
                 Btn(T("保存","Save"), SaveEdit, true))));
         SetBody(Pad(view, 16, 12));
@@ -429,6 +441,13 @@ internal sealed class SheetWindow : SurfaceWindow
         session.Refresh();
     }
 
+    private Note ParseEdit(Note n)
+    {
+        if (n.Edge.HasValue || BodyInput.Text == n.Text) return null;
+        var parsed = Mandarin.Parse(BodyInput.Text, DateTime.Now);
+        return parsed.Edge.HasValue && !Mandarin.NeedsReview(new[] { parsed }) ? parsed : null;
+    }
+
     internal void SaveEdit()
     {
         if (!editing.HasValue) return;
@@ -436,18 +455,17 @@ internal sealed class SheetWindow : SurfaceWindow
         if (n?.Active != true) return;
         if (Clock != null)
         {
-            if (!Clock.ReadInto(n, n.Text, out string issue)) { MessageBox.Show(issue, "Votely"); return; }
+            if (!Clock.ReadInto(n, n.Text, out string issue, editingExisting: true)) { MessageBox.Show(issue, "Votely"); return; }
         }
         else
         {
             if (string.IsNullOrWhiteSpace(BodyInput.Text)) { BodyInput.Focus(); return; }
-            var parsed = n.Edge == null && n.Text != BodyInput.Text &&
-                (BodyInput.Text.Contains("提醒我") || BodyInput.Text.Contains("提心我"))
-                ? Mandarin.Parse(BodyInput.Text, DateTime.Now) : null;
-            if (parsed?.Reminder != null && !Mandarin.NeedsReview(new[] { parsed }))
+            var parsed = ParseEdit(n);
+            if (parsed != null)
             {
                 n.Original ??= BodyInput.Text;
                 n.Edit(parsed.Text, parsed.Reminder, parsed.Deadline, parsed.Repeat);
+                n.AllDay = parsed.AllDay;
                 n.LeadMinutes = parsed.LeadMinutes;
             }
             else n.Edit(BodyInput.Text, n.Reminder, n.Deadline, n.Repeat);

@@ -39,7 +39,7 @@ internal static class WindowsChecks
             // Include the frame margin. Rendering only the card clips the right and bottom shadows.
             int w = (int)Math.Ceiling(window.ActualWidth);
             int h = (int)Math.Ceiling(window.ActualHeight);
-            Check(w > 300 && w <= 450 && h >= 96 && h < 800, name + " " + w + "x" + h);
+            Check(w > 300 && w <= 808 && h >= 96 && h < 800, name + " " + w + "x" + h);
             var bitmap = new RenderTargetBitmap(w * 2, h * 2, 192, 192, PixelFormats.Pbgra32);
             bitmap.Render(window);
             byte[] pixel = new byte[4];
@@ -54,11 +54,36 @@ internal static class WindowsChecks
         Log("Windows " + Environment.OSVersion.Version + " CLR " + Environment.Version + " x64 " + Environment.Is64BitProcess);
         Check(Environment.Is64BitProcess, "64-bit process");
         CoreChecks.Run(folder, Log);
+
+        // CryptoKit fixture signed with a disposable, unrelated test key.
+        var key = Convert.FromBase64String("HcqgaBeGcumRCO7d1K6+8cuE0MsqAI0xuh2oJ1mVa+c=");
+        const string envelope = "Votely/Windows/x64/v1\n0.9.1\n22\n" +
+            "02b84c03e4c60f49906b310ede00a71e356bd435e39fd59b42a5cee2b8cd77e4\n" +
+            "1ixGLRdVc9RCjluWX865cO7nwoZGQbxXPfgV5LFQWxpymqpTElr/Xr5Pw4dWY2RBRr+JLhT8NTz3895RNqXCAQ==\n";
+        var update = ReleaseInfo.Verify(envelope, key);
+        var incoming = Path.Combine(folder, "incoming.test");
+        var installed = Path.Combine(folder, "current.test");
+        File.WriteAllText(incoming, "Votely upgrade fixture");
+        File.WriteAllText(installed, "previous binary");
+        Check(update.Matches(incoming) && !update.Matches(installed) && update.Asset == "Votely-0.9.1-Windows-x64.exe",
+            "standalone EXE verifies a signed release and checks the payload");
+        bool Rejects(Action action)
+        {
+            try { action(); return false; }
+            catch (InvalidDataException) { return true; }
+        }
+        Check(Rejects(() => ReleaseInfo.Read(envelope)) &&
+            Rejects(() => ReleaseInfo.Verify(envelope.Replace("0.9.1", "9.9.9"), key)), "reject unrelated signer and changed metadata");
+        using (File.Open(incoming,FileMode.Open,FileAccess.Read,FileShare.Read | FileShare.Delete))
+        using (File.Open(installed,FileMode.Open,FileAccess.Read,FileShare.Read | FileShare.Delete))
+            WindowsUpdate.Replace(incoming, installed);
+        Check(update.Matches(installed) && File.ReadAllText(installed + ".previous") == "previous binary",
+            "updater keeps the previous version on disk");
         try { Log("Local speech engines: " + string.Join(", ", SpeechRecognitionEngine.InstalledRecognizers().Select(r => r.Culture.Name))); }
         catch (Exception e) { Log("Speech inventory unavailable " + e.GetType().Name); }
         Log("Physical microphone not used");
         UI.Dark = false;
-        Check(app.Hub.IsVisible && app.Data.Active.Count() == 3 && app.Sheets.Count == 1 &&
+        Check(app.Guide.IsVisible && app.Data.Active.Count() == 3 && app.Sheets.Count == 1 &&
             app.Data.Active.All(n => n.Example && n.Reminder == null), "first launch shows welcome and three silent examples");
         app.Commit(b =>
         {
@@ -87,7 +112,39 @@ internal static class WindowsChecks
                 "offline incremental and final recognition " + name);
         }
         hub.Welcome();
-        await Snap(hub, "welcome");
+        var guide = app.Guide;
+        guide.Dismiss();
+        hub.Welcome();
+        await Snap(guide, "welcome");
+        Press(guide.Example);
+        Check(app.Data.Active.Single().Reminder > DateTime.Now.AddSeconds(55), "tutorial pins a real one-minute test");
+        Press(guide.Undo);
+        Check(!app.Data.Active.Any(),"tutorial undo removes only this trial");
+        Press(guide.Next);
+        Press(guide.Example);
+        Check(app.Data.Active.Count() == 3 && app.Data.Active.Count(n => n.Reminder != null) == 1, "guide splits three tasks");
+        await Snap(guide,"guide-split");
+        Press(guide.Undo);
+        if (examples)
+        {
+            hub.voice.Fixture = WaveFile.Read(Path.Combine(audio, "list.wav"));
+            hub.voice.HoldFixture = false;
+            Press(guide.MicrophoneButton);
+            var timer = Stopwatch.StartNew();
+            while (guide.Capturing && timer.Elapsed.TotalSeconds < 20) await Task.Delay(30);
+            Log("ASR tutorial => " + hub.voice.LastTranscript);
+            Check(!guide.Capturing && app.Data.Active.Count() == 3 && app.Data.Active.Count(n => n.Reminder != null) == 1,
+                "onboarding captures and splits streamed Mandarin");
+            Press(guide.Undo);
+            Check(!app.Data.Active.Any(), "undo the tutorial speech and its alarm");
+        }
+        Press(guide.Next);
+        await Snap(guide,"guide-stack");
+        Press(guide.Next);
+        Press(guide.Toggle);
+        Check(app.Data.Hidden,"guide toggles the actual desktop");
+        Press(guide.Next);
+        Check(!app.Data.Hidden && !guide.IsVisible && app.File.Read().TourDone,"guide finishes with visible desktop");
         hub.Compose();
         hub.Input.Text = "Keep a draft";
         hub.HidePanel();
@@ -206,6 +263,47 @@ internal static class WindowsChecks
         Check(app.Data.Archived.Count() == 1 && app.Data.History.Count() == 1, "archived and completed notes remain distinct");
         app.Commit(b => b.Restore(revised[1].Id, DateTime.Now));
         foreach (var n in revised) app.Complete(n.Id);
+
+        app.ChangeLanguage(true);
+        var jan8 = new DateTime(DateTime.Now.Year + 1, 1, 8, 0, 0, 0, DateTimeKind.Local);
+        var rawDate = jan8.Year + "年1月8号要做ppt汇报";
+        hub.Compose();
+        hub.Input.Text = rawDate;
+        await Snap(hub, "typed-preview");
+        Press(hub.SaveButton);
+        var written = app.File.Read().Active.Single();
+        Check(written.Text == "做ppt汇报" && written.Original == rawDate && written.Reminder == jan8.AddHours(9) &&
+            written.AllDay && written.DisplayDeadline?.Date == jan8, "typed date sets the reminder and all-day deadline on disk");
+        paper = app.Sheets[written.Group];
+        await Snap(paper, "typed-paper");
+        paper.Edit(written.Id, false);
+        paper.BodyInput.Text = jan8.Year + "年1月12日做汇报";
+        paper.SaveEdit();
+        Check(app.Data.Find(written.Id).Reminder == jan8.AddHours(9), "editing a timed title never changes the chosen time");
+        app.Complete(written.Id);
+        hub.Compose();
+        hub.Input.Text = "准备讲稿";
+        Press(hub.SaveButton);
+        var plain = app.Data.Active.Single();
+        paper = app.Sheets[plain.Group];
+        paper.Edit(plain.Id, false);
+        paper.BodyInput.Text = rawDate;
+        await Snap(paper, "typed-inline");
+        paper.SaveEdit();
+        var inline = app.Data.Find(plain.Id);
+        Check(inline.AllDay && inline.Text == written.Text && inline.Reminder == written.Reminder &&
+            inline.Deadline == written.Deadline, "inline editor recognizes the same calendar task");
+        app.Complete(plain.Id);
+        hub.Compose();
+        hub.Input.Text = rawDate;
+        hub.ToggleClock();
+        Check(hub.Input.Text == "做ppt汇报" && hub.Clock.Snapshot()?.Deadline == jan8.AddDays(1), "open recognized calendar date in clock");
+        hub.Clock.Alarm.Fill(jan8.AddHours(10));
+        Press(hub.SaveButton);
+        var adjusted = app.Data.Active.Single();
+        Check(adjusted.Reminder == jan8.AddHours(10) && adjusted.Original == rawDate, "manually chosen reminder takes priority");
+        app.Complete(adjusted.Id);
+        app.ChangeLanguage(false);
         if (examples)
         {
             hub.Compose();
@@ -336,6 +434,22 @@ internal static class WindowsChecks
         Check(app.Alert != null, "overdue alert delivered");
         Press(app.Alert.Done);
         Check(app.Alert == null && app.File.Read().Find(water.Id).Completed.HasValue, "done on alert");
+        app.ChangeLanguage(true);
+        var near = DateTime.Now.AddSeconds(68);
+        var targetTime = new DateTime(near.Year, near.Month, near.Day, near.Hour, near.Minute, 0, DateTimeKind.Local);
+        var dueTime = targetTime.AddMinutes(15);
+        hub.Compose();
+        hub.Input.Text = dueTime.ToString("yyyy年M月d日 HH:mm", System.Globalization.CultureInfo.InvariantCulture) + " 要做ppt汇报";
+        Press(hub.SaveButton);
+        var ppt = app.File.Read().Active.Single(n => n.Text == "做ppt汇报");
+        Check(ppt.Reminder == targetTime && ppt.Deadline == dueTime && app.Alert == null, "typed event and inferred 15 min reminder");
+        while (app.Alert == null && DateTime.Now < targetTime.AddSeconds(5)) await Task.Delay(80);
+        Check(app.Alert?.NoteId == ppt.Id && app.Alert.IsVisible && DateTime.Now >= targetTime,
+            $"actual typed reminder after {(DateTime.Now - targetTime).TotalSeconds:F2}s past target");
+        await Snap(app.Alert, "typed-alert");
+        Press(app.Alert.Dismiss);
+        var afterDismiss = app.File.Read().Find(ppt.Id);
+        Check(app.Alert == null && afterDismiss.Edge == dueTime && !afterDismiss.NeedsAlert(dueTime), "dismiss keeps the typed deadline with no second alert");
         Log("PASS Windows desktop checks");
     }
 }

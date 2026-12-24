@@ -37,6 +37,16 @@ internal static class CoreChecks
         Check(One("给花浇水，半个小时之后提醒我。").Reminder == now.AddMinutes(30), "trailing reminder");
         Check(One("两个半小时后提醒我换水").Reminder == now.AddMinutes(150), "fractional hours");
         Check(One("一周后提醒我整理照片。").Reminder == now.AddDays(7), "one week");
+        var jan8 = new DateTime(2027, 1, 8, 0, 0, 0, DateTimeKind.Local);
+        var typed = One("2027年1月8号要做ppt汇报");
+        Check(typed.Text == "做ppt汇报" && typed.Reminder == jan8.AddHours(9) && typed.AllDay &&
+              typed.Deadline == jan8.AddDays(1) && typed.DisplayDeadline?.Date == jan8, "typed calendar task with morning reminder");
+        var eventTime = One("2027-01-08 15:30 汇报，提前半小时提醒我");
+        Check(eventTime.Reminder == jan8.AddHours(15) && eventTime.Deadline == jan8.AddHours(15.5), "typed exact time and custom lead");
+        Check(One("2027年1月8日，做ppt汇报").AllDay && One("2027年1月8日做汇报，不用提醒").Reminder == null &&
+              One("2027年1月8日做汇报，不用提醒").AllDay, "date stays with task and respects opt out");
+        Check(One("2027年2月29日要做汇报").Edge == null && One("如果2027年1月8日要做汇报").Edge == null &&
+              One("2027年1月8日已完成汇报").Edge == null, "no automatic time for invalid date, condition or history");
         var silent = One("明天下午五点前交稿");
         Check(silent.Text == "交稿" && silent.Deadline == now.AddHours(32) && silent.Reminder == null, "silent deadline");
         var lead = One("明天下午三点开会，提前半个小时提醒我。");
@@ -54,6 +64,15 @@ internal static class CoreChecks
         boundaryBoard.Dismiss(boundary.Id, boundary.Reminder.Value);
         Check(boundaryBoard.Find(boundary.Id).Edge == boundary.Deadline && !boundaryBoard.Find(boundary.Id).NeedsAlert(boundary.Deadline.Value),
             "edge advances to deadline without a duplicate popup");
+        var cycles = new Board();
+        var repeating = One("每天下午五点前提醒我交稿");
+        cycles.Add(new[] { repeating }, 0, 0);
+        cycles.Dismiss(repeating.Id, repeating.Reminder.Value);
+        var firstDue = repeating.Deadline.Value;
+        Check(cycles.Find(repeating.Id).Edge == firstDue, "acknowledging a daily reminder leaves today's deadline");
+        cycles.AdvanceRepeats(now.AddDays(4).AddHours(8));
+        Check(cycles.Find(repeating.Id).Deadline == firstDue.AddDays(4) &&
+            cycles.Find(repeating.Id).NeedsAlert(firstDue.AddDays(4)), "resume on today's cycle after several days away");
         Check(One("每周五下午四点提醒我写周报").Repeat == Repeat.Weekly, "weekly");
         var weekday = One("每个工作日上午九点提醒我打卡");
         Check(weekday.Repeat == Repeat.Weekdays && weekday.Reminder == now.AddDays(3), "skip weekend");

@@ -66,6 +66,28 @@ func makeFeed(in directory: URL) throws {
         guard key.publicKey.isValidSignature(signed, for: bytes) else { throw Failure("Invalid Ed25519 signature") }
         return signed.base64EncodedString()
     }
+    // Windows checks a separate, platform-bound manifest before it stages a
+    // portable update. The Mac Sparkle feed and enclosure remain unchanged.
+    let executable = "Votely-\(version)-Windows-x64.exe"
+    let windowsURL = directory.appendingPathComponent(executable)
+    if FileManager.default.fileExists(atPath: windowsURL.path) {
+        let windows = try Data(contentsOf: windowsURL, options: .mappedIfSafe)
+        let publicKey = try String(contentsOfFile: "Windows/Votely/ReleasePublicKey.txt", encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard publicKey == key.publicKey.rawRepresentation.base64EncodedString(),
+              windows.starts(with: [0x4d, 0x5a]), windows.count > 1_000_000 else {
+            throw Failure("Unexpected Windows key or executable.")
+        }
+        let digest = SHA256.hash(data: windows).map { String(format: "%02x", $0) }.joined()
+        let checksum = try String(contentsOf: windowsURL.appendingPathExtension("sha256"), encoding: .utf8)
+        guard checksum.trimmingCharacters(in: .whitespacesAndNewlines) == "\(digest)  \(executable)" else {
+            throw Failure("Windows binary differs from the tested executable.")
+        }
+        let body = "Votely/Windows/x64/v1\n\(version)\n\(windows.count)\n\(digest)\n"
+        let envelope = body + (try signature(Data(body.utf8))) + "\n"
+        try envelope.write(to: directory.appendingPathComponent("windows-update.txt"), atomically: true, encoding: .utf8)
+        print("Signed \(executable) metadata")
+    }
     let stamp = DateFormatter()
     stamp.locale = Locale(identifier: "en_US_POSIX")
     stamp.timeZone = TimeZone(secondsFromGMT: 0)

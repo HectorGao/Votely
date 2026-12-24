@@ -96,7 +96,8 @@ internal sealed class Tray : IDisposable
         if (wParam.ToInt32() == NewNote) session.Hub.Compose();
         else if (wParam.ToInt32() == Speak && !session.Hub.Recording)
         {
-            session.Hub.Compose(true);
+            if (session.Guide.IsVisible && session.Guide.Step < 2) session.Guide.ToggleRecording();
+            else session.Hub.Compose(true);
             if (session.Hub.Recording) hold.Start();
         }
         handled = true;

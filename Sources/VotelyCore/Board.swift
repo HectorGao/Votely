@@ -88,8 +88,8 @@ public struct Board: Codable, Equatable, Sendable {
                 notes[index].example = nil
             }
             notes[index].text = parsed.text
-            if notes[index].original == nil, let source = draft.sourceText, source != parsed.text {
-                notes[index].original = source
+            if notes[index].original == nil, (draft.sourceText ?? raw) != parsed.text {
+                notes[index].original = draft.sourceText ?? raw
             }
             notes[index].isMarked = draft.marked
             if notes[index].schedule.reminder != parsed.schedule.reminder { notes[index].acknowledgedReminder = nil }

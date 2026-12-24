@@ -73,7 +73,8 @@ internal static class Mandarin
                 if (part.Length == 0) return;
                 bool strong = join.Any(ch => char.IsLetter(ch) || "；;\n".Contains(ch));
                 var parsed = Parse(part, now);
-                bool timeOnly = parsed.TimeOnly || part.StartsWith("提前") || part.StartsWith("截止前");
+                bool timeOnly = parsed.TimeOnly || WrittenDate.Match(part).Length == part.Length || NumericDate.Match(part).Length == part.Length ||
+                    Clock.Match(part).Length == part.Length || part.StartsWith("提前") || part.StartsWith("截止前");
                 if (parts.Count == 0 || (!timeOnly && !pending && (strong || ActionStart.IsMatch(parsed.Text))))
                     parts.Add(part);
                 else parts[parts.Count - 1] += join + part;
@@ -221,6 +222,11 @@ internal static class Mandarin
     private static Note Interpret(string input, DateTime now, DateTime? existingDeadline)
     {
         if (input.Length > 480) return Intent.IsMatch(input) ? Review(input) : Plain(input);
+        return DatedTask(input, now) ?? ExplicitTime(input, now, existingDeadline);
+    }
+
+    private static Note ExplicitTime(string input, DateTime now, DateTime? existingDeadline = null)
+    {
         if (Conditional.IsMatch(input)) return Plain(input);
         if (input.Contains("提心我"))
         {
@@ -336,5 +342,92 @@ internal static class Mandarin
             previous = boundary;
         }
         return note.Reminder > note.Deadline || Intent.IsMatch(rest) ? Review(input) : note;
+    }
+
+    // Keep this in sync with MandarinTime.datedTask. The explicit parser owns
+    // clock validation and choices, including the "before" deadline boundary.
+    private static readonly Regex NumericDate = Pattern(@"(?<![0-9年月])([0-9]{4})[-/.]([0-9]{1,2})[-/.]([0-9]{1,2})(?![0-9./-])");
+    private static readonly Regex WrittenDate = Pattern(@"(?<![0-9年月])" + Day);
+    private static readonly Regex Quiet = Pattern(@"(?:只设(?:置)?截止(?:日期|时间)?|只要截止|(?:不要|不用|不必|无需|不需要|别)提醒我?)");
+    private static readonly Regex PlanWords = Pattern(@"^(?:我要|我得|需要|要|计划|记得|请)(?!是|不要|求|约|点|素|闻|件)");
+    private static readonly Regex Occasion = Pattern(@"^(?:汇报|演讲|答辩|参加|出差|面试|参会|演示|汇款|开题|考试|复诊|签约|缴费|报名|提交|召开)|(?:汇报|会议|答辩|面试|路演|演示|考试|复诊|预约|评审|开会|截止)$");
+    private static readonly Regex Historical = Pattern(@"(?:已经|已完成|了[，。！!]|取消|不再|不做|不打算|不要|不用|改期|原定|[？?]|[；;\n]|了$)");
+    private static readonly Regex DateConnector = Pattern(@"(?:在|于|定于|安排在|计划在)$");
+
+    private static Note DatedTask(string input, DateTime now)
+    {
+        string raw = NumericDate.Replace(input, "$1年$2月$3日");
+        string normalized = Compact.Replace(raw, "");
+        var dates = WrittenDate.Matches(normalized);
+        if (dates.Count != 1 || Recurring.IsMatch(normalized)) return null;
+        string date = dates[0].Value;
+        bool absolute = char.IsDigit(date[0]);
+        bool silent = Quiet.IsMatch(normalized);
+        var request = Quiet.Replace(normalized, "");
+        if (Conditional.IsMatch(request) || Historical.IsMatch(request)) return null;
+        Note Fallback()
+        {
+            if (raw == input) return null;
+            var parsed = ExplicitTime(normalized, now);
+            if (parsed.Edge == null || parsed.TimeOnly) parsed.Text = input;
+            return parsed;
+        }
+        int pos = request.IndexOf(date, StringComparison.Ordinal);
+        var before = DateConnector.Replace(request.Substring(0, pos).Trim(Trim), "").Trim(Trim);
+        var suffix = request.Substring(pos + date.Length).Trim(Trim);
+        if (suffix.Length > 0 && before.Length > 0 && !new[] { "我","我要","需要","要","计划","我计划" }.Contains(before))
+            return Fallback();
+        var body = suffix.Length == 0 ? before : suffix;
+        var lead = Early.Match(body);
+        if (lead.Success) body = body.Substring(0, lead.Index).Trim(Trim);
+        var clocks = Clock.Matches(body);
+        if (clocks.Count > 1) return Fallback();
+        string clock = null;
+        bool explicitAlarm = false;
+        if (clocks.Count == 1)
+        {
+            var time = clocks[0];
+            bool trailing = time.Index + time.Length == body.Length;
+            var head = body.Substring(0, time.Index).Trim(Trim);
+            if (!time.Groups["hour"].Success || time.Groups["prefix"].Success || (head.Length != 0 && !trailing)) return Fallback();
+            var marker = time.Groups["suffix"].Value;
+            explicitAlarm = head.Length != 0 && (marker.Contains("提醒") || marker.Contains("通知我") || marker.Contains("叫我")) && !marker.Contains("前");
+            if (marker.Length > 0 && !explicitAlarm) return Fallback();
+            clock = time.Value;
+            body = body.Remove(time.Index, time.Length).Trim(Trim);
+        }
+        var intent = PlanWords.Match(body);
+        body = body.Substring(intent.Length).Trim(Trim);
+        if (body.Length == 0 || new[] { "提醒", "通知我", "叫我", "提心我", "截止", "到期" }.Any(body.Contains) ||
+            UnparsedDate.IsMatch(body) || !(absolute || intent.Success || (before.Length > 0 && suffix.Length > 0) || silent) ||
+            !(intent.Success || ActionStart.IsMatch(body) || Occasion.IsMatch(body))) return Fallback();
+        var start = DayFor(date, now);
+        if (!start.HasValue || start.Value.AddDays(1) <= now) return Review(input);
+        var note = Plain(body);
+        if (clock != null)
+        {
+            if (silent && (explicitAlarm || lead.Success)) return Review(input);
+            var marker = explicitAlarm ? "" : silent ? "截止" : "前" + lead.Groups["offset"].Value + "提醒我";
+            note = ExplicitTime(date + clock + marker, now);
+            if (note.NeedsTime)
+            {
+                note.Text = input;
+                note.ChoiceText = body;
+                return note;
+            }
+            if (note.Edge == null) return Review(input);
+            note.TimeOnly = false;
+            note.Text = body;
+            if (!explicitAlarm) return note;
+        }
+        else if (lead.Success) return Review(input);
+        note.Deadline = start.Value.AddDays(1);
+        note.AllDay = true;
+        if (!silent && !explicitAlarm)
+        {
+            var morning = start.Value.AddHours(9);
+            note.Reminder = morning > now ? morning : now.AddMinutes(10);
+        }
+        return note.Reminder >= note.Deadline ? Review(input) : note;
     }
 }

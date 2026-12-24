@@ -309,6 +309,30 @@ import UserNotifications
                       "acknowledge hides the alert and keeps the task")
             let saved = try app.file.read()
             try check(saved.remindersDue(at: Date()).isEmpty, "dismissal persisted for this occurrence")
+
+            // Exercise an inferred clock against real wall time, with the
+            // desktop still hidden and no timer or notification mocks.
+            let calendar = Calendar.current
+            let target = calendar.dateInterval(of: .minute, for: Date().addingTimeInterval(68))!.start
+            let due = target.addingTimeInterval(900)
+            let formatter = DateFormatter()
+            formatter.calendar = calendar
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyy年M月d日 HH:mm"
+            let phrase = formatter.string(from: due) + " 要做ppt汇报"
+            let typed = try create(phrase)
+            try check(app.board.note(typed)?.schedule.reminder == target && app.board.note(typed)?.schedule.deadline == due &&
+                      app.board.note(typed)?.text == "做ppt汇报" && !windows.reminderPanel.isVisible, "typed calendar task scheduled \(phrase)")
+            while !windows.reminderPanel.isVisible && Date() < target.addingTimeInterval(4) {
+                try await Task.sleep(for: .milliseconds(80))
+            }
+            try check(windows.reminderPanel.isVisible && Date() >= target &&
+                      app.board.remindersDue(at: Date()).map(\.id) == [typed], "real typed reminder appeared \(Date().timeIntervalSince(target)) s after target")
+            try await snap(windows.reminderPanel, "typed-alert")
+            app.acknowledge(typed, fire: target)
+            let final = try app.file.read()
+            try check(!windows.reminderPanel.isVisible && final.note(typed)?.schedule.deadline == due &&
+                      final.remindersDue(at: due).isEmpty, "dismiss keeps deadline without a second reminder")
         }
 
         func checkDesktop() async throws {
@@ -704,6 +728,35 @@ import UserNotifications
                       separated[0].schedule.reminder != nil && separated[1].schedule.deadline != nil &&
                       separated[2].schedule.anchor == nil, "three independent schedules and original order")
             try await snap(windows.cards[primary.id], "split-stack")
+
+            let calendar = Calendar.current
+            let year = calendar.component(.year, from: Date()) + 1
+            let raw = "\(year)年1月8号要做ppt汇报"
+            let morning = calendar.date(from: DateComponents(year: year, month: 1, day: 8, hour: 9))!
+            let end = calendar.date(from: DateComponents(year: year, month: 1, day: 9))!
+            let schedule = Schedule(reminder: morning, deadline: end, allDay: true)
+            app.compose()
+            app.editor.type(raw)
+            try check(app.editor.parsed.text == "做ppt汇报" && app.editor.schedule == schedule,
+                      "typed task previews the morning reminder and all-day due date")
+            try await snap(windows.hub, "typed-preview")
+            app.save(app.editor)
+            let disk = try app.file.read()
+            guard let task = disk.active.first, task.original == raw, task.schedule == schedule else {
+                throw Failure(description: "typed calendar task did not survive save")
+            }
+            try await snap(windows.cards[task.id], "typed-paper")
+            app.editInPlace(task.id)
+            app.inlineEditor?.type("\(year)年2月9日做ppt汇报")
+            try check(app.finishInline() && app.board.note(task.id)?.schedule == schedule, "title edits preserve chosen times")
+            app.complete(task.id)
+            let untimed = try create("准备讲稿")
+            app.editInPlace(untimed)
+            app.inlineEditor?.type(raw)
+            try await snap(windows.cards[untimed], "typed-inline")
+            try check(app.finishInline() && app.board.note(untimed)?.schedule == schedule &&
+                      app.board.note(untimed)?.text == "做ppt汇报", "inline task recognizes the same two times")
+            app.complete(untimed)
         }
 
         func checkExampleStack() async throws {

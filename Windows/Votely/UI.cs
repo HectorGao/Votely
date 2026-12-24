@@ -106,7 +106,8 @@ internal static class UI
     {
         var today = DateTime.Today;
         var date = when.Date == today ? T("今天","Today") : when.Date == today.AddDays(1) ? T("明天","Tomorrow") :
-            when.ToString(Chinese ? "M 月 d 日" : "MMM d", System.Globalization.CultureInfo.InvariantCulture);
+            when.ToString(when.Year == today.Year ? T("M月d日","MMM d") : T("yyyy年M月d日","MMM d, yyyy"),
+                System.Globalization.CultureInfo.InvariantCulture);
         return allDay ? date : date + " " + when.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
     }
 
@@ -196,9 +197,9 @@ internal static class UI
             "eye" => "M2,12 Q12,-2 22,12 Q12,26 2,12 Z M12,8.5 A3.5,3.5 0 1,1 11.99,8.5",
             "plus" => "M4,12 H20 M12,4 V20",
             "close" => "M5,5 L19,19 M5,19 L19,5",
-            "search" => "M18,10 A8,8 0 1,1 17.99,10 M16,16 L22,22",
+            "search" => "M10,2 A8,8 0 1,1 9.99,2 Z M16,16 L22,22",
             "flag" => "M5,21 V3 C9,1 15,7 20,3 V14 C15,17 9,12 5,14",
-            "settings" => "M3,6 H7 M13,6 H21 M3,18 H11 M17,18 H21 M7,6 A3,3 0 1,0 7,5.99 M11,18 A3,3 0 1,0 11,17.99",
+            "settings" => "M3,6 H7 M13,6 H21 M3,18 H11 M17,18 H21 M10,3 A3,3 0 1,1 9.99,3 Z M14,15 A3,3 0 1,1 13.99,15 Z",
             "keyboard" => "M4,5 H20 Q22,5 22,7 V17 Q22,19 20,19 H4 Q2,19 2,17 V7 Q2,5 4,5 Z M6,9 h.1 M10,9 h.1 M14,9 h.1 M18,9 h.1 M6,12 h.1 M10,12 h.1 M14,12 h.1 M18,12 h.1 M8,15 H16",
             "update" => "M20,10 A8.5,8.5 0 0,0 5,6 L3,9 M3,4 V9 H8 M4,14 A8.5,8.5 0 0,0 19,18 L21,15 M21,20 V15 H16",
             "right" => "M4,12 H20 M14,6 L20,12 L14,18",

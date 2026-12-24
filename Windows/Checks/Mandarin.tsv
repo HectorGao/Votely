@@ -11,7 +11,28 @@
 1分钟后提心我喝水	save	喝水|1|-|once|time|
 1分钟后提醒我喝水	save	喝水|1|-|once|time|
 1周后提醒我整理照片	save	整理照片|10080|-|once|time|
+1月8日PPT汇报	review	1月8日PPT汇报|-|-|once|time|
+2026年1月8日做汇报	review	2026年1月8日做汇报|-|-|once|time|
+2027 年 1 月 8 日 做ppt汇报	save	做ppt汇报|30240|31140|once|day|
+2027-01-08 15:30 汇报，提前半小时提醒我	save	汇报|30600|30630|once|time|
 2027年1月4号下午3点提醒我	review	2027年1月4号下午3点提醒我|24840|-|once|time|
+2027年1月8号	save	2027年1月8号|-|-|once|time|
+2027年1月8号下午三点要做PPT汇报	save	做PPT汇报|30585|30600|once|time|
+2027年1月8号做ppt汇报，只设截止	save	做ppt汇报|-|31140|once|day|
+2027年1月8号是星期五	save	2027年1月8号是星期五|-|-|once|time|
+2027年1月8号要做ppt汇报	save	做ppt汇报|30240|31140|once|day|
+2027年1月8号要做ppt汇报。	save	做ppt汇报|30240|31140|once|day|
+2027年1月8号要做ppt汇报，上午8点提醒我	save	做ppt汇报|30180|31140|once|day|
+2027年1月8号要做ppt汇报，不要提醒	save	做ppt汇报|-|31140|once|day|
+2027年1月8日3点做PPT汇报	review	2027年1月8日3点做PPT汇报|-|-|once|time|29865/30585
+2027年1月8日不用做汇报	save	2027年1月8日不用做汇报|-|-|once|time|
+2027年1月8日做PPT汇报	save	做PPT汇报|30240|31140|once|day|
+2027年1月8日做汇报或2027年1月9日做汇报	save	2027年1月8日做汇报或2027年1月9日做汇报|-|-|once|time|
+2027年1月8日已完成汇报	save	2027年1月8日已完成汇报|-|-|once|time|
+2027年1月8日早上八点提醒我交稿	save	交稿|30180|-|once|time|
+2027年1月8日，做ppt汇报	save	做ppt汇报|30240|31140|once|day|
+2027年1月9号要做ppt汇报	save	做ppt汇报|31680|32580|once|day|
+2027年2月29号要做PPT汇报	review	2027年2月29号要做PPT汇报|-|-|once|time|
 2月30日16:00提醒我回电话	review	2月30日16:00提醒我回电话|-|-|once|time|
 9点提醒我喝水	review	9点提醒我喝水|-|-|once|time|720/1440
 Call Alex, 3:30	save	Call Alex, 3:30|-|-|once|time|
@@ -70,6 +91,7 @@ Call Alex, 3:30	save	Call Alex, 3:30|-|-|once|time|
 今晚七点一刻提醒我吃饭	save	吃饭|615|-|once|time|
 今晚七点提醒我取快递	save	取快递|600|-|once|time|
 今晚十二点提醒我发生日祝福	save	发生日祝福|900|-|once|time|
+做ppt汇报，2027/1/8	save	做ppt汇报|30240|31140|once|day|
 再过十分钟提醒我	review	再过十分钟提醒我|10|-|once|time|
 写一个工具，让大家更容易找到资料	save	写一个工具，让大家更容易找到资料|-|-|once|time|
 写周报、给客户回电话、检查邮件	save	写周报|-|-|once|time|	给客户回电话|-|-|once|time|	检查邮件|-|-|once|time|
@@ -95,6 +117,7 @@ Call Alex, 3:30	save	Call Alex, 3:30|-|-|once|time|
 发报价单，明天下午五点之前提醒我。	save	发报价单|1905|1920|once|time|
 发报价单，明天下午五点前半个小时提醒我	save	发报价单|1890|1920|once|time|
 另一件事	save	另一件事|-|-|once|time|
+只设截止，2027年1月8号做ppt汇报	review	只设截止|-|-|once|time|	做ppt汇报|30240|31140|once|day|
 吃饭，别在明天下午5点前提醒我	save	吃饭，别在明天下午5点前提醒我|-|-|once|time|
 周五下午五点前交摘要	save	交摘要|-|480|once|time|
 周五交摘要	save	交摘要|-|900|once|day|
@@ -102,6 +125,7 @@ Call Alex, 3:30	save	Call Alex, 3:30|-|-|once|time|
 回信，今天上午八点前提醒我	review	回信，今天上午八点前提醒我|-|-|once|time|
 在截止前二十分钟提醒我	review	在截止前二十分钟提醒我|-|-|once|time|
 复核明天上午九点的会场。\n别忘了投影仪。	review	复核明天上午九点的会场|-|-|once|time|	别忘了投影仪|-|-|once|time|
+如果2027年1月8号要做汇报	save	如果2027年1月8号要做汇报|-|-|once|time|
 如果周五下午五点前有空就去	save	如果周五下午五点前有空就去|-|-|once|time|
 如果有空1分钟后提心我喝水	save	如果有空1分钟后提心我喝水|-|-|once|time|
 如果要交稿，半个小时后提醒我	save	如果要交稿，半个小时后提醒我|-|-|once|time|
@@ -147,6 +171,7 @@ Call Alex, 3:30	save	Call Alex, 3:30|-|-|once|time|
 明天交朋友	save	明天交朋友|-|-|once|time|
 明天开会	save	明天开会|-|-|once|time|
 明天早上九点有会	save	明天早上九点有会|-|-|once|time|
+明天要做PPT汇报	save	做PPT汇报|1440|2340|once|day|
 明天要是有空就看看	save	明天要是有空就看看|-|-|once|time|
 明年1月4日15:00提醒我交材料	review	明年1月4日15:00提醒我交材料|-|-|once|time|
 明早八点提醒我拿钥匙	save	拿钥匙|1380|-|once|time|

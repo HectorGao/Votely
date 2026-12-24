@@ -72,11 +72,7 @@ struct InlinePaper: View {
                     Image(systemName: "pencil.line").foregroundStyle(Ink.orange).hoverHelp(L("编辑便签"))
                     Text(L("编辑便签")).fontWeight(.medium)
                     Spacer()
-                    if let time = editor.draft.inlineReminder(for: note, now: workspace.now)?.schedule {
-                        Label(Stamp.reminder(time, now: workspace.now), systemImage: "bell")
-                            .monospacedDigit().foregroundStyle(Ink.tone(time.signal(at: workspace.now)))
-                            .hoverHelp(L("到点弹出提醒卡"))
-                    } else if editor.schedule.anchor != nil {
+                    if note.schedule.anchor != nil {
                         Text(Stamp.primary(editor.schedule, now: workspace.now)).monospacedDigit()
                     }
                 }.font(.system(size: 12)).foregroundStyle(Ink.muted)
@@ -85,6 +81,9 @@ struct InlinePaper: View {
                     .font(.system(size: 17, weight: .medium)).lineSpacing(4)
                     .padding(.horizontal, -5).frame(height: 108).focused($hasFocus)
                     .accessibilityLabel(L("在桌面修改便签"))
+                if let time = editor.draft.inlineReminder(for: note, now: workspace.now)?.schedule {
+                    ScheduleLine(plan: time, now: workspace.now)
+                }
                 if let error = editor.issue ?? workspace.storageNotice {
                     Text(error).foregroundStyle(Ink.wine).font(.system(size: 12))
                 }

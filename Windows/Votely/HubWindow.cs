@@ -13,7 +13,7 @@ namespace Votely;
 
 internal sealed class HubWindow : SurfaceWindow, IDisposable
 {
-    private enum Page { All, History, Archive, Compose, Settings, Tour }
+    private enum Page { All, History, Archive, Compose, Settings }
     private Page page;
     private readonly Session session;
     internal readonly Dictation voice;
@@ -118,6 +118,7 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
 
     private bool Leave()
     {
+        if (session.Guide?.Capturing == true) return false;
         voice.Cancel();
         return PersistDraft();
     }
@@ -362,7 +363,7 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
         Input.TextChanged += (_, _) =>
         {
             literal = false;
-            originalWords = null;
+            if (Clock == null) originalWords = null;
             SplitView = null;
             DraftSoon();
             if (!Recording) Preview();
@@ -475,16 +476,23 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
             Refit();
             return;
         }
-        UseClock(items.FirstOrDefault() ?? new Note(), true);
+        var item = items.FirstOrDefault() ?? new Note();
+        if (item.Edge.HasValue && item.Text != Input.Text.Trim())
+        {
+            var original = Input.Text.Trim();
+            Input.Text = item.Text;
+            originalWords = original;
+        }
+        UseClock(item, true);
     }
 
     internal void Save()
     {
         if (Recording || Input == null || string.IsNullOrWhiteSpace(Input.Text)) return;
-        List<Note> items = literal ? new() { new Note { Text = Input.Text.Trim() } } : Mandarin.Split(Input.Text, DateTime.Now);
+        List<Note> items = literal || Clock != null ? new() { new Note { Text = Input.Text.Trim() } } : Mandarin.Split(Input.Text, DateTime.Now);
         if (Clock != null)
         {
-            var single = items.Count == 1 ? items[0] : new Note { Text = Input.Text.Trim() };
+            var single = items[0];
             if (!Clock.ReadInto(single, single.Text, out string issue)) { if (!clockOpen) ToggleClock(); status.Text = issue; Refit(); return; }
             items = new() { single };
         }
@@ -573,32 +581,9 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
 
     public void Welcome()
     {
-        if (!Leave()) return;
-        page = Page.Tour;
-        void Start(bool example)
-        {
-            if (!session.Commit(b =>
-            {
-                b.TourDone = true;
-                if (example && string.IsNullOrWhiteSpace(b.Draft)) b.Draft = Chinese ?
-                    "十分钟后提醒我取快递，然后买牛奶，最后写周报。" : "Pick up a parcel";
-            })) return;
-            if (example) Compose();
-            else Open();
-        }
-        var body = Stack(Header("Votely"), Gap(10),
-            Text(T("一句话，三张便签","Turn a thought into a sticky note"), 21, Ink, true), Gap(8),
-            Text(T("按住 Ctrl + Alt + V 口述普通话，松开后钉到桌面。也可以按 Ctrl + Alt + N 打字。",
-                "Hold Ctrl + Alt + V to dictate in Mandarin and release to pin. Press Ctrl + Alt + N to type in any language."), 14, Muted),
-            Gap(13), Pad(Stack(Text(T("十分钟后提醒我取快递，然后买牛奶，最后写周报。", "Try typing “Pick up a parcel”. Click the clock and choose In 10 min."), 16, Ink, true),
-                Gap(7), Text(T("自动拆成三张，只给取快递设提醒。", "You can also split a spoken Mandarin list into separate notes."), 13, Muted)), 14, 13, Surface),
-            Gap(14), Text(T("双击便签改字，点时钟改时间。滚动翻页，长按点阵后拖到另一张上稍停。",
-                "Double-click to edit, click the clock to schedule or scroll to flip. Hold the grip and pause over another note to stack them."), 13, Muted),
-            Gap(13), Text(T("保持 Votely 在托盘运行才能弹出提醒。", "Keep Votely running in the tray for alerts."), 12.5, Accent, true),
-            Rule(), Row(H(Btn(Chinese ? "English" : "简体中文", () => { if (ChangeLanguage()) Welcome(); }, quiet: true)),
-                H(Btn(T("开始使用","Get started"), () => Start(false)), Gap(1,5),
-                Btn(T("试试示例","Try example"), () => Start(true), true))));
-        Display(body);
+        if (session.Guide.IsVisible) { session.Guide.Activate(); return; }
+        HidePanel();
+        if (!IsVisible) session.Guide.Open();
     }
 
     private bool ChangeLanguage() => session.Commit(b => b.Chinese = !b.Chinese);

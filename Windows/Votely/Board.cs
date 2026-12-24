@@ -346,12 +346,19 @@ internal sealed class Board
         n.Acknowledged = false;
     }
 
+    // Keep the current deadline visible through the rest of the day.
+    // On returning after a break, only today's occurrence can be overdue.
+    public void AdvanceRepeats(DateTime now)
+    {
+        foreach (var n in Active.Where(n => n.Repeat != Repeat.Once && n.Reminder < now.Date))
+            n.Advance(now.Date.AddTicks(-1));
+    }
+
     public void Dismiss(Guid id, DateTime now)
     {
         var n = Find(id);
         if (n?.NeedsAlert(now) != true) return;
         n.Acknowledged = true;
-        n.Advance(now);
     }
 
     public void Reveal(Guid id)

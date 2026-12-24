@@ -32,13 +32,12 @@ extension Draft {
         return MandarinTime.parse(raw, now: reference, calendar: calendar)
     }
 
-    /// A changed, untimed card can take an explicit reminder as the user edits
-    /// it. Never reschedule an existing alarm just because its title changed.
+    /// Only a previously untimed card may acquire a time during inline editing.
     public func inlineReminder(for note: Note, now: Date, calendar: Calendar = .current) -> Interpretation? {
         guard target == note.id, text != note.text, note.schedule.anchor == nil,
-              customSchedule?.anchor == nil, text.contains("提醒我") || text.contains("提心我") else { return nil }
+              customSchedule?.anchor == nil else { return nil }
         let parsed = MandarinTime.parse(text, now: now, calendar: calendar)
-        guard !parsed.timeOnly, parsed.caution == nil, parsed.schedule.reminder != nil,
+        guard !parsed.timeOnly, parsed.caution == nil, parsed.schedule.anchor != nil,
               !parsed.text.isEmpty else { return nil }
         return parsed
     }
@@ -131,6 +130,11 @@ public enum MandarinTime {
     public static func parse(_ text: String, now: Date, calendar: Calendar = .current,
                              existingDeadline: Date? = nil) -> Interpretation {
         let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.utf16.count <= 480, let task = datedTask(raw, now: now, calendar: calendar) { return task }
+        return explicitTime(raw, now: now, calendar: calendar, existingDeadline: existingDeadline)
+    }
+
+    private static func explicitTime(_ raw: String, now: Date, calendar: Calendar, existingDeadline: Date? = nil) -> Interpretation {
         let source = raw as NSString
         let full = NSRange(location: 0, length: source.length)
         var result = Interpretation(text: raw)
@@ -447,5 +451,111 @@ public enum MandarinTime {
             offset = diff + (label.hasPrefix("下") || (diff < 0 && !label.hasPrefix("本") && !label.hasPrefix("这")) ? 7 : 0)
         }
         return calendar.date(byAdding: .day, value: offset, to: today)
+    }
+}
+
+// Calendar tasks are common when typing without a microphone. Reuse the
+// explicit-clock parser for periods, AM/PM choices and reminder offsets.
+extension MandarinTime {
+    private static let writtenDate = try! NSRegularExpression(
+        pattern: #"(?<![0-9年月])(?:[0-9]{4}[-/.][0-9]{1,2}[-/.][0-9]{1,2}(?![0-9./-])|\#(day))"#)
+    private static let quiet = try! NSRegularExpression(
+        pattern: "(?:只设(?:置)?截止(?:日期|时间)?|只要截止|(?:不要|不用|不必|无需|不需要|别)提醒我?)")
+    private static let planWords = try! NSRegularExpression(pattern: "^(?:我要|我得|需要|要|计划|记得|请)(?!是|不要|求|约|点|素|闻|件)")
+    private static let occasion = try! NSRegularExpression(
+        pattern: "^(?:汇报|演讲|答辩|参加|出差|面试|参会|演示|汇款|开题|考试|复诊|签约|缴费|报名|提交|召开)|(?:汇报|会议|答辩|面试|路演|演示|考试|复诊|预约|评审|开会|截止)$")
+    private static let historical = try! NSRegularExpression(
+        pattern: "(?:已经|已完成|了[，。！!]|取消|不再|不做|不打算|不要|不用|改期|原定|[？?]|[；;\\n]|了$)")
+    private static let dateConnector = try! NSRegularExpression(pattern: "(?:在|于|定于|安排在|计划在)$")
+
+    static func isDatePrefix(_ clause: String) -> Bool {
+        let range = NSRange(clause.startIndex..., in: clause)
+        return writtenDate.firstMatch(in: clause, range: range)?.range == range ||
+            expression.firstMatch(in: clause, range: range)?.range == range
+    }
+
+    private static func datedTask(_ raw: String, now: Date, calendar: Calendar) -> Interpretation? {
+        func range(_ value: String) -> NSRange { NSRange(value.startIndex..., in: value) }
+        func trim(_ s: String) -> String { clean(s, fallback: "") }
+        func review(_ reason: String = "日期需要确认，点时钟选择") -> Interpretation {
+            var result = Interpretation(text: raw)
+            result.caution = reason
+            return result
+        }
+        let dates = writtenDate.matches(in: raw, range: range(raw))
+        guard dates.count == 1, let match = dates.first,
+              recurring.firstMatch(in: raw, range: range(raw)) == nil else { return nil }
+        let string = raw as NSString
+        let label = string.substring(with: match.range).filter { !$0.isWhitespace }
+        let absolute = label.first?.isNumber == true
+        let parts = label.split(whereSeparator: { !$0.isNumber })
+        let date = absolute && !label.contains("月") && parts.count == 3
+            ? "\(parts[0])年\(parts[1])月\(parts[2])日" : label
+        let normalized = string.replacingCharacters(in: match.range, with: date)
+        let silent = quiet.firstMatch(in: normalized, range: range(normalized)) != nil
+        let request = quiet.stringByReplacingMatches(in: normalized, range: range(normalized), withTemplate: "")
+        guard conditional.firstMatch(in: request, range: range(request)) == nil,
+              historical.firstMatch(in: request, range: range(request)) == nil else { return nil }
+        func fallback() -> Interpretation? {
+            if normalized == raw { return nil }
+            var parsed = explicitTime(normalized, now: now, calendar: calendar)
+            if parsed.schedule.anchor == nil || parsed.timeOnly { parsed.text = raw }
+            return parsed
+        }
+        guard let location = request.range(of: date) else { return nil }
+        let prefix = trim(String(request[..<location.lowerBound]))
+        let suffix = trim(String(request[location.upperBound...]))
+        let before = trim(dateConnector.stringByReplacingMatches(in: prefix, range: range(prefix), withTemplate: ""))
+        // A date buried in a quoted title, a range or a pasted document isn't a task.
+        guard suffix.isEmpty || before.isEmpty || ["我", "我要", "需要", "要", "计划", "我计划"].contains(before)
+            else { return fallback() }
+        var body = suffix.isEmpty ? before : suffix
+        let lead = advance.firstMatch(in: body, range: range(body))
+        let offset = lead.map { (body as NSString).substring(with: $0.range(at: 1)) }
+        if let lead { body = trim((body as NSString).substring(to: lead.range.location)) }
+        let clocks = expression.matches(in: body, range: range(body))
+        guard clocks.count <= 1 else { return fallback() }
+        var clock: String?
+        var explicitAlarm = false
+        if let time = clocks.first {
+            let trailing = NSMaxRange(time.range) == (body as NSString).length
+            let head = trim((body as NSString).substring(to: time.range.location))
+            guard time.range(at: 6).location != NSNotFound, time.range(at: 1).location == NSNotFound,
+                  head.isEmpty || trailing else { return fallback() }
+            let end = time.range(at: 9)
+            let marker = end.location == NSNotFound ? "" : (body as NSString).substring(with: end)
+            explicitAlarm = !head.isEmpty && reminderWords.contains(where: marker.contains) && !marker.contains("前")
+            guard marker.isEmpty || explicitAlarm else { return fallback() }
+            clock = (body as NSString).substring(with: time.range)
+            body = trim((body as NSString).replacingCharacters(in: time.range, with: ""))
+        }
+        let intent = planWords.firstMatch(in: body, range: range(body))
+        if let intent { body = trim((body as NSString).substring(from: NSMaxRange(intent.range))) }
+        guard !body.isEmpty, !reminderWords.contains(where: body.contains),
+              !body.contains("提心我"), !body.contains("截止"), !body.contains("到期"),
+              unparsedDate.firstMatch(in: body, range: range(body)) == nil,
+              absolute || intent != nil || (!before.isEmpty && !suffix.isEmpty) || silent,
+              intent != nil || TaskSplitter.action.firstMatch(in: body, range: range(body)) != nil ||
+              occasion.firstMatch(in: body, range: range(body)) != nil else { return fallback() }
+        guard let start = dateFor(date, now: now, calendar: calendar),
+              let end = calendar.date(byAdding: .day, value: 1, to: start), end > now else { return review() }
+        var result = Interpretation(text: body)
+        if let clock {
+            if silent && (explicitAlarm || offset != nil) { return review() }
+            let marker = explicitAlarm ? "" : silent ? "截止" : "前\(offset ?? "")提醒我"
+            var parsed = explicitTime(date + clock + marker, now: now, calendar: calendar)
+            if parsed.caution != nil { parsed.text = raw; return parsed }
+            guard parsed.schedule.anchor != nil else { return review() }
+            result.schedule = parsed.schedule
+            if !explicitAlarm { return result }
+        } else if offset != nil { return review("请确认具体提醒时间") }
+        result.schedule.deadline = end
+        result.schedule.allDay = true
+        if !silent && !explicitAlarm {
+            guard let morning = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: start) else { return review() }
+            result.schedule.reminder = morning > now ? morning : now.addingTimeInterval(600)
+        }
+        if let fire = result.schedule.reminder, fire >= end { return review("请确认具体提醒时间") }
+        return result
     }
 }

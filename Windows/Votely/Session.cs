@@ -12,6 +12,11 @@ internal sealed class Session : IDisposable
     public Board Data { get; private set; }
     internal readonly Library File;
     public readonly HubWindow Hub;
+    public readonly GuideWindow Guide;
+    public readonly WindowsUpdate Updates;
+    internal bool RestartSafe => !Closing && !Hub.Recording && !Guide.IsVisible && !Sheets.Values.Any(s => s.Editing || s.Dragging)
+        && Alert == null && !Data.Active.Any(n => !n.Acknowledged && n.Reminder <= DateTime.Now.AddMinutes(3));
+    internal bool CanRestart => RestartSafe && !Hub.IsVisible;
     public readonly Tray Tray;
     public readonly bool Testing;
     public readonly Dictionary<Guid, SheetWindow> Sheets = new();
@@ -74,9 +79,12 @@ internal sealed class Session : IDisposable
         File = file;
         Testing = testing;
         Data = file.Read();
+        UpdateDay(DateTime.Now);
         Chinese = Data.Chinese;
         Dark = Data.Theme == Appearance.Dark || (Data.Theme == Appearance.System && IsDark());
         Hub = new HubWindow(this);
+        Guide = new GuideWindow(this);
+        Updates = new WindowsUpdate(this);
         Tray = new Tray(this, !testing);
         if (!Data.TourDone && !Data.Items.Any()) ShowExamples();
         Refresh();
@@ -179,15 +187,26 @@ internal sealed class Session : IDisposable
         CheckAlarm(DateTime.Now);
     }
 
+    private DateTime cycleDay;
+    private void UpdateDay(DateTime now)
+    {
+        if (cycleDay == now.Date) return;
+        cycleDay = now.Date;
+        if (Data.Active.Any(n => n.Repeat != Repeat.Once && n.Reminder < now.Date))
+            Commit(b => b.AdvanceRepeats(now), false);
+    }
+
     private void Tick()
     {
         var now = DateTime.Now;
+        if (cycleDay != now.Date) { UpdateDay(now); Refresh(); }
         if ((now - lastTick).Duration().TotalSeconds >= 1 || now.Second != lastTick.Second)
         {
             foreach (var sheet in Sheets.Values.Where(s => s.IsVisible)) sheet.Tick(now);
             lastTick = now;
         }
         CheckAlarm(now);
+        Updates.Tick();
     }
 
     private void CheckAlarm(DateTime now)
@@ -219,6 +238,7 @@ internal sealed class Session : IDisposable
     {
         Closing = true;
         timer.Stop();
+        Updates.Dispose();
         Hub.Dispose();
         Tray.Dispose();
     }

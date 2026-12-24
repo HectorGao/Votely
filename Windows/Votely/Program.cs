@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Threading;
 using System.Windows;
 
@@ -11,6 +12,15 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        AppDomain.CurrentDomain.AssemblyResolve += (_, request) =>
+        {
+            if (new AssemblyName(request.Name).Name != "BouncyCastle.Cryptography") return null;
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Votely.BC.dll");
+            using var buffer = new MemoryStream();
+            stream.CopyTo(buffer);
+            return Assembly.Load(buffer.ToArray());
+        };
+        if (args.Length > 0 && args[0] == "--apply-update") return WindowsUpdate.Apply(args);
         bool test = args.Length == 2 && args[0] == "--self-test";
         string folder = test ? Path.Combine(Path.GetTempPath(), "Votely 口述 Test-" + Guid.NewGuid().ToString("N")) :
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Votely");
