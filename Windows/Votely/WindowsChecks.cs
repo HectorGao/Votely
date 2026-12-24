@@ -102,7 +102,7 @@ internal static class WindowsChecks
             var assets = await Task.Run(() => SpeechAssets.Prepare(folder, false));
             File.WriteAllText(Path.Combine(assets, "tokens.txt"), "simulated damaged cache");
             await Speak("TEST_MEETING_T0000000351", true);
-            Check(hub.Input.Text.StartsWith("Keep a draft ") && hub.Input.Text.Contains("价格太高") &&
+            Check(hub.Input.Text.StartsWith("Keep a draft") && hub.Input.Text.Contains("价格太高") &&
                   !app.Data.Active.Any() && hub.IsVisible, "cold start repairs the model cache, recognizes Mandarin and appends to an existing draft");
             hub.Input.Text = "Keep a draft";
             hub.voice.Fixture = new short[SpeechDecoder.Rate * 2];
@@ -137,6 +137,18 @@ internal static class WindowsChecks
         row.Fields[1].Text = "14";
         Check(!row.TryRead(out _), "invalid dates rejected");
         row.Fill(start);
+        row.CalendarAt(row.Fields[2]);
+        row.CalendarView.SelectedDate = start.Date.AddDays(1);
+        Check(row.TryRead(out var dateChange) && dateChange == start.AddDays(1), "calendar preserves time while changing day");
+        row.Fill(start);
+        hub.Clock.Due.Enabled.IsChecked = true;
+        hub.Clock.Due.Fill(start.AddDays(1));
+        hub.Clock.DayOnly.IsChecked = true;
+        Check(hub.Clock.Snapshot().Deadline == start.Date.AddDays(2) && hub.Clock.Snapshot().AllDay, "date-only ends after the selected day");
+        hub.Clock.DayOnly.IsChecked = false;
+        hub.Clock.Due.Fill(start.AddHours(-1));
+        Check(!hub.Clock.ReadInto(new Note(),"Invalid",out _), "do not save a reminder after the deadline");
+        hub.Clock.Due.Enabled.IsChecked = false;
         await Snap(hub, "compose-time");
         hub.Clock.Cycle.SelectedIndex = (int)Repeat.Daily;
         hub.ToggleClock();
@@ -173,12 +185,47 @@ internal static class WindowsChecks
         Check(!app.File.Read().Items.Any(), "completed context-menu deletion persisted");
         Press(hub.UndoButton);
         Check(app.Data.History.Single().Id == first.Id && !app.Data.Active.Any(), "undo goes to history only");
+        hub.Compose();
+        hub.Input.Text = "十分钟后提醒我取快递，然后买牛奶，最后写周报";
+        Check(hub.SplitView != null, "editable split preview");
+        hub.SplitView.FieldAt(1).Text = "买燕麦奶";
+        await Snap(hub,"split-edited");
+        hub.HidePanel();
+        Check(app.File.Read().DraftParts?[1].Text == "买燕麦奶" && !app.Data.Active.Any(), "store edited rows without scheduling a draft");
+        hub.Compose();
+        Check(hub.SplitView.FieldAt(1).Text == "买燕麦奶", "reload edited split preview");
+        Press(hub.SaveButton);
+        var revised = app.Data.Active.ToArray();
+        Check(revised.Length == 3 && revised[0].Reminder.HasValue && revised[1].Text == "买燕麦奶" &&
+              !revised[1].Reminder.HasValue && app.Data.DraftParts == null, "editing row two preserves the reminder on row one");
+        app.Commit(b => b.TogglePin(revised[1].Id));
+        Check(app.Sheets.Count == 2 && app.Data.Find(revised[1].Id).Pinned, "pinning one card leaves its siblings together");
+        app.Commit(b => b.TogglePin(revised[1].Id));
+        Check(app.Sheets.Count == 1 && app.Data.Find(revised[1].Id).Group == revised[0].Group, "unpinning returns to the original stack");
+        app.Archive(revised[1].Id);
+        Check(app.Data.Archived.Count() == 1 && app.Data.History.Count() == 1, "archived and completed notes remain distinct");
+        app.Commit(b => b.Restore(revised[1].Id, DateTime.Now));
+        foreach (var n in revised) app.Complete(n.Id);
         if (examples)
         {
+            hub.Compose();
+            hub.Input.Text = "交稿";
+            await Speak("before", true);
+            var proposed = hub.Clock?.Snapshot();
+            var due = DateTime.Today.AddDays(1).AddHours(17);
+            Check(hub.IsVisible && hub.Input.Text == "交稿" && proposed?.Reminder == due.AddMinutes(-15) &&
+                proposed.Deadline == due && !app.Data.Active.Any(), "spoken time adds reminder and deadline without auto-saving an existing task");
+            await Snap(hub, "before-preview");
+            Press(hub.SaveButton);
+            var report = app.File.Read().Active.Single();
+            Check(report.Text == "交稿" && report.Reminder == due.AddMinutes(-15) && report.Deadline == due,
+                "typed task plus spoken boundary persisted");
+            await Snap(app.Sheets[report.Group], "before-paper");
+            app.Complete(report.Id);
             await Speak("meeting");
             var meeting = app.Data.Active.Single();
-            Check(meeting.Text == "开会" && meeting.Deadline == DateTime.Today.AddDays(1).AddHours(15) &&
-                meeting.Reminder == meeting.Deadline.Value.AddMinutes(-30), "speech sets an early alarm and a separate deadline");
+            Check(meeting.Text == "明天下午三点开会" && meeting.Deadline == null &&
+                meeting.Reminder == DateTime.Today.AddDays(1).AddHours(14.5), "spoken meeting keeps its start and sets the requested early alarm");
             app.Complete(meeting.Id);
             await Speak("list", true);
         }
@@ -245,8 +292,10 @@ internal static class WindowsChecks
         Check(app.Sheets.Values.All(s => !s.Topmost), "global pin off");
         app.ToggleTop();
         app.Tray.Click(true);
+        await Task.Delay(330);
         Check(app.Data.Hidden && app.Sheets.Values.All(s => !s.IsVisible), "Alt-click hides all notes");
         app.Tray.Click(true);
+        await Task.Delay(330);
         Check(!app.Data.Hidden && app.Sheets.Values.All(s => s.IsVisible), "Alt-click restores notes");
         UI.Dark = true;
         app.Commit(b => b.Chinese = true);

@@ -10,5 +10,6 @@
     <Compile Include="../Votely/CoreChecks.cs" Link="CoreChecks.cs" />
     <Compile Include="../Votely/SpeechDecoder.cs" Link="SpeechDecoder.cs" />
     <Compile Include="../Votely/WaveFile.cs" Link="WaveFile.cs" />
+    <None Update="Mandarin.tsv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       examples:
-        description: 'Optional public test fixtures only (minute, list, meeting). Never submit personal audio.'
+        description: 'Optional public test fixtures only (minute, list, meeting, before). Never submit personal audio.'
         type: string
         required: false
 

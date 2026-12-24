@@ -584,13 +584,15 @@ import UserNotifications
                     app.editor.type("把报价单发给小林")
                     app.voice.onResult?(before, true)
                     let expected = Calendar.current.date(bySettingHour: 16, minute: 45, second: 0, of: day)!
+                    let boundary = Calendar.current.date(bySettingHour: 17, minute: 0, second: 0, of: day)!
                     try check(windows.hub.isVisible && app.editor.schedule.reminder == expected &&
-                              app.editor.draft.text == "把报价单发给小林", "spoken boundary after typing fills time only")
+                              app.editor.schedule.deadline == boundary &&
+                              app.editor.draft.text == "把报价单发给小林", "spoken boundary fills the reminder and deadline")
                     try await snap(windows.hub, "spoken-preview")
                     app.editor.beginTiming()
                     try await snap(windows.hub, "spoken-time")
                     app.save(app.editor)
-                    guard let updated = app.board.notes.first, updated.schedule.reminder == expected,
+                    guard let updated = app.board.notes.first, updated.schedule.reminder == expected, updated.schedule.deadline == boundary,
                           updated.text == "把报价单发给小林" else { throw Failure(description: "spoken boundary save") }
                     try await snap(windows.cards[updated.id], "spoken-card")
                     app.compose(fourth, timing: true)

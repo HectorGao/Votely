@@ -11,7 +11,7 @@ public struct Schedule: Equatable, Codable, Sendable {
     public var repetition: RepeatRule?
     /// Snoozing only affects one occurrence. The next one uses the regular clock.
     public var regularReminder: Date?
-    /// Records how “五点之前提醒我” became an earlier reminder, not a second deadline.
+    /// Offset from the spoken boundary or event to the earlier reminder.
     public var leadMinutes: Int?
     /// For an all-day deadline this is midnight at the start of the following day.
     public var deadline: Date?

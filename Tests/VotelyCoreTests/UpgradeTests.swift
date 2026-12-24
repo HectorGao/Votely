@@ -43,7 +43,7 @@ func beforeClock(_ input: String, _ minutes: Int) {
     let result = parseSpeech(input)
     #expect(result.text == "发报价单")
     #expect(result.schedule.reminder == at(17, day: 14).addingTimeInterval(-Double(minutes * 60)))
-    #expect(result.schedule.deadline == nil)
+    #expect(result.schedule.deadline == at(17, day: 14))
     #expect(result.schedule.leadMinutes == minutes)
     #expect(result.caution == nil)
 }
@@ -56,7 +56,7 @@ func beforeClock(_ input: String, _ minutes: Int) {
     #expect(parseSpeech("明天下午五点前交稿").schedule == Schedule(deadline: at(17, day:14)))
     let early = parseSpeech("明天下午五点前提醒我交稿")
     #expect(early.text == "交稿" && early.schedule.reminder == at(16, 45, day: 14))
-    #expect(early.schedule.deadline == nil && early.schedule.leadMinutes == 15)
+    #expect(early.schedule.deadline == at(17, day: 14) && early.schedule.leadMinutes == 15)
     #expect(parseSpeech("交稿，明天下午五点提醒我").schedule == Schedule(reminder: at(17,day:14)))
     #expect(parseSpeech("交稿，明天凌晨零点之前提醒我").schedule.reminder == at(23,45))
     #expect(parseSpeech("交稿，上午九点十分之前提醒我").schedule.reminder == at(9,9))
@@ -66,6 +66,7 @@ func beforeClock(_ input: String, _ minutes: Int) {
     #expect(uncertain.schedule.anchor == nil)
     #expect(uncertain.choices.map(\.time) == [at(8,45,day:14), at(20,45,day:14)])
     #expect(uncertain.choices.first?.schedule.leadMinutes == 15)
+    #expect(uncertain.choices.map(\.schedule.deadline) == [at(9,day:14), at(21,day:14)])
     var adjusted = both.schedule
     adjusted.reminder = at(15)
     #expect(adjusted.leadMinutes == nil)
@@ -117,6 +118,7 @@ func unsupportedTimingStaysLiteral(_ text: String) {
     edit.appendSpeech("明天下午五点之前提醒我", now: at(14), calendar: shanghai)
     #expect(edit.text == original)
     #expect(edit.resolved().schedule.reminder == at(16,45,day:14))
+    #expect(edit.resolved().schedule.deadline == at(17, day:14))
     #expect(board.save(edit) == id)
     #expect(board.note(id)?.original == note.original)
     #expect(board.notes.count == 1)
@@ -235,4 +237,28 @@ private func makeNote(_ text: String, board: inout Board) -> UUID {
     #expect(scroll.turn(x:2, y:-24, precise:true, phase:.unphased, momentum:false, timestamp:5) == .next)
     #expect(scroll.turn(x:2, y:-24, precise:true, phase:.unphased, momentum:false, timestamp:5.1) == nil)
     #expect(scroll.turn(x:2, y:-24, precise:true, phase:.unphased, momentum:false, timestamp:5.4) == .next)
+}
+
+@Test func spokenBoundarySurvivesDismissalAndRepeats() throws {
+    let now = at(9)
+    var board = Board()
+    let capture = VoiceCapture("明天下午五点前提醒我交稿", now: now, calendar: shanghai)
+    let notes = board.insert(capture, at: .zero, now: now, calendar: shanghai)
+    let item = try #require(notes.first)
+    let alert = at(16, 45, day: 14), deadline = at(17, day: 14)
+    #expect(item.text == "交稿")
+    #expect(Countdown(note: item, at: now)?.event == alert)
+    #expect(Reminder.upcoming(in: board, now: now).count == 1)
+    board.acknowledge(item.id, fire: alert)
+    let saved = try JSONDecoder().decode(Board.self, from: JSONEncoder().encode(board))
+    let acknowledged = try #require(saved.note(item.id))
+    #expect(Countdown(note: acknowledged, at: alert)?.event == deadline)
+    #expect(acknowledged.edgeSignal(at: deadline) == .expired)
+    #expect(saved.remindersDue(at: deadline).isEmpty)
+    let daily = parseSpeech("每天下午五点前提醒我交稿").schedule
+    #expect(daily.reminder == at(16,45) && daily.deadline == at(17))
+    let next = try #require(daily.nextCycle(after: at(17), calendar: shanghai))
+    #expect(next.reminder == alert && next.deadline == deadline)
+    let conflicting = parseSpeech("明天下午五点前提醒我六点前交稿")
+    #expect(conflicting.caution != nil && conflicting.schedule.anchor == nil)
 }

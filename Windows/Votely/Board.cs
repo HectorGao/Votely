@@ -10,6 +10,8 @@ using System.Text;
 namespace Votely;
 
 internal enum Repeat { Once, Daily, Weekdays, Weekly }
+internal enum Appearance { System, Light, Dark }
+internal enum Section { Now, Today, Later, Tasks, Notes }
 internal enum Scale { None, Days, Hours, Minutes, Due }
 
 [DataContract]
@@ -24,15 +26,57 @@ internal sealed class Note
     [DataMember] public int OriginalOrder;
     [DataMember] public double X, Y;
     [DataMember] public bool Pinned;
+    [DataMember] public Guid? HomeGroup;
+    [DataMember] public int? DemoSlot;
+    [DataMember] public string BodyDraft;
+    [DataMember] public Note TimeDraft;
     [DataMember] public string Text = "";
     [DataMember] public DateTime? Reminder, Deadline, Completed, Regular;
     [DataMember] public Repeat Repeat;
     [DataMember] public bool Acknowledged;
     [DataMember] public bool Example;
     [DataMember] public bool HasSuccessor;
+    [DataMember] public Guid? Successor;
+    [DataMember] public bool AllDay;
+    [DataMember] public bool Marked;
+    [DataMember] public bool Shelved;
+    [DataMember] public string Original = null;
+    [DataMember] public int? LeadMinutes;
+    [DataMember] public DateTime[] Choices;
+    [DataMember] public bool AlarmChoice;
+    [DataMember] public bool NeedsTime;
+    [DataMember] public bool TimeOnly;
+    [DataMember] public string ChoiceText;
+
+    public DateTime? DisplayDeadline => AllDay ? Deadline?.AddSeconds(-1) : Deadline;
+    public bool Task => Marked || Reminder.HasValue || Deadline.HasValue;
 
     public Note() { Group = Id; }
     public Note Copy() => (Note)MemberwiseClone();
+    public Section SectionAt(DateTime now)
+    {
+        if (Deadline <= now || (Reminder <= now && !Acknowledged)) return Section.Now;
+        if (DisplayDeadline?.Date == now.Date || Reminder?.Date == now.Date) return Section.Today;
+        if (Deadline.HasValue || Reminder.HasValue) return Section.Later;
+        return Marked ? Section.Tasks : Section.Notes;
+    }
+
+    public bool Unchanged(Note original) => Active && Text == original.Text && Group == original.Group &&
+        Marked == original.Marked && X == original.X && Y == original.Y && Pinned == original.Pinned &&
+        Reminder == original.Reminder && Repeat == original.Repeat && Deadline == original.Deadline &&
+        AllDay == original.AllDay && BodyDraft == null && TimeDraft == null;
+
+    public void UseChoice(int index)
+    {
+        var time = Choices[index];
+        var lead = ChoiceOffsets?[index] ?? LeadMinutes;
+        var title = string.IsNullOrEmpty(ChoiceText) ? Text : ChoiceText;
+        Edit(title, AlarmChoice ? time : null, AlarmChoice ? time.AddMinutes(lead ?? 0) : time, Repeat.Once);
+        if (AlarmChoice && !lead.HasValue) Deadline = null;
+        LeadMinutes = lead;
+        ChoiceOffsets = null;
+    }
+    [DataMember] public int?[] ChoiceOffsets;
     public bool Active => !Completed.HasValue;
     public bool NeedsAlert(DateTime now) => Active && !Acknowledged && Reminder <= now;
     public string Title => Text.Split('\n')[0].Trim();
@@ -44,11 +88,15 @@ internal sealed class Note
     {
         if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException(nameof(text));
         Text = text.Trim();
-        if (reminder != Reminder || repeat != Repeat) { Acknowledged = false; Regular = null; }
+        if (reminder != Reminder || repeat != Repeat) { Acknowledged = false; Regular = null; LeadMinutes = null; }
+        NeedsTime = TimeOnly = false; Choices = null; ChoiceText = null;
+        if (deadline != Deadline) AllDay = false;
         Reminder = reminder;
         Deadline = deadline;
         Repeat = Reminder.HasValue ? repeat : Repeat.Once;
         Example = false;
+        BodyDraft = null;
+        TimeDraft = null;
     }
 
     // Keep the original wall-clock time after a snooze, including across weekends.
@@ -116,9 +164,18 @@ internal sealed class Board
     [DataMember] public Note DraftClock;
     [DataMember] public bool KeepOriginal;
     [DataMember] public bool TourDone;
+    [DataMember] public bool DraftMarked = false;
+    [DataMember] public string DraftSource = null;
+    [DataMember] public Note[] DraftParts = null;
+    [DataMember] public Appearance Theme = Appearance.System;
+    [DataMember] public bool SystemReminders = false;
+    [DataMember] public bool SystemOnly = false;
+    [DataMember] public bool SkipUpdateChecks = false;
+    [DataMember] public bool ManualInstall = false;
 
     public IEnumerable<Note> Active => Items.Where(n => n.Active);
-    public IEnumerable<Note> History => Items.Where(n => !n.Active).OrderByDescending(n => n.Completed);
+    public IEnumerable<Note> History => Items.Where(n => !n.Active && !n.Shelved).OrderByDescending(n => n.Completed);
+    public IEnumerable<Note> Archived => Items.Where(n => !n.Active && n.Shelved).OrderByDescending(n => n.Completed);
     public Note Find(Guid id) => Items.FirstOrDefault(n => n.Id == id);
     public Note[] Stack(Guid group) => Active.Where(n => n.Group == group).OrderBy(n => n.Order).ToArray();
 
@@ -126,6 +183,7 @@ internal sealed class Board
     {
         var next = (Board)MemberwiseClone();
         next.DraftClock = DraftClock?.Copy();
+        next.DraftParts = DraftParts?.Select(n => n.Copy()).ToArray();
         next.Items = Items.Select(n => n.Copy()).ToList();
         return next;
     }
@@ -144,6 +202,63 @@ internal sealed class Board
         if (index > 0) { Focus = null; Hidden = false; }
     }
 
+    public void ShowExamples(string[] titles, double x, double y)
+    {
+        foreach (var old in Items.Where(n => n.Example).ToArray())
+        {
+            if (old.BodyDraft != null || old.TimeDraft != null) old.Example = false;
+            else Items.Remove(old);
+        }
+        Add(titles.Select((title, index) => new Note { Text = title, DemoSlot = index, Example = true }), x, y);
+    }
+
+    public void TogglePin(Guid id)
+    {
+        var n = Find(id);
+        if (n?.Active != true) return;
+        if (n.Pinned)
+        {
+            n.Pinned = false;
+            if (n.HomeGroup.HasValue) n.Group = n.HomeGroup.Value;
+            n.HomeGroup = null;
+            var sibling = Stack(n.Group).FirstOrDefault(p => p.Id != id);
+            if (sibling != null) { n.X = sibling.X; n.Y = sibling.Y; }
+        }
+        else
+        {
+            n.Pinned = true;
+            n.Spread = null;
+            if (Stack(n.Group).Length > 1)
+            {
+                n.HomeGroup = n.Group;
+                n.Group = Guid.NewGuid();
+                n.X -= 36; n.Y += 40;
+            }
+        }
+        Reveal(id);
+    }
+
+    public void Detach(Guid id)
+    {
+        var n = Find(id);
+        if (n?.Active != true || Stack(n.Group).Length < 2) return;
+        n.Group = Guid.NewGuid(); n.Order = n.Slot = 0;
+        n.X -= 32; n.Y += 46;
+        n.Spread = null;
+        Reveal(id);
+    }
+
+    public int UndoCapture(IEnumerable<Note> created)
+    {
+        int count = 0;
+        foreach (var original in created)
+        {
+            var n = Find(original.Id);
+            if (n != null && n.Unchanged(original)) { Items.Remove(n); count++; }
+        }
+        return count;
+    }
+
     public void Complete(Guid id, DateTime now)
     {
         Note note = Find(id);
@@ -152,11 +267,23 @@ internal sealed class Board
         {
             var next = note.Copy();
             next.Id = Guid.NewGuid();
+            next.BodyDraft = null; next.TimeDraft = null;
             next.Advance(now);
+            next.Order = Stack(note.Group).Max(n => n.Order) + 1;
             Items.Add(next);
             note.HasSuccessor = true;
+            note.Successor = next.Id;
         }
         note.Completed = now;
+        if (Focus == id) Focus = null;
+    }
+
+    public void Archive(Guid id, DateTime now)
+    {
+        var n = Find(id);
+        if (n?.Active != true) return;
+        n.Shelved = true;
+        n.Completed = now;
         if (Focus == id) Focus = null;
     }
 
@@ -164,6 +291,22 @@ internal sealed class Board
     {
         Note note = Find(id);
         if (note?.Completed == null) return;
+        note.Shelved = false;
+        if (note.Successor.HasValue)
+        {
+            var next = Find(note.Successor.Value);
+            var expected = note.Copy();
+            expected.Advance(note.Completed.Value);
+            if (next?.Active == true && next.Text == note.Text && next.Group == note.Group &&
+                next.X == note.X && next.Y == note.Y && next.Pinned == note.Pinned && next.Marked == note.Marked &&
+                next.Reminder == expected.Reminder && next.Deadline == expected.Deadline && next.Repeat == expected.Repeat &&
+                next.AllDay == expected.AllDay && !next.Acknowledged && next.BodyDraft == null && next.TimeDraft == null)
+            {
+                Items.Remove(next);
+                note.HasSuccessor = false;
+            }
+            note.Successor = null;
+        }
         var siblings = Stack(note.Group);
         if (siblings.Any(other => other.Slot == note.Slot))
             note.Slot = siblings.Max(other => other.Slot) + 1;
@@ -184,14 +327,14 @@ internal sealed class Board
     public Note DeleteCompleted(Guid id)
     {
         Note n = Find(id);
-        if (n?.Completed == null) return null;
+        if (n?.Completed == null || n.Shelved) return null;
         Items.Remove(n);
         return n;
     }
 
     public void UndoDeletion(Note n)
     {
-        if (n?.Completed != null && Find(n.Id) == null) Items.Add(n.Copy());
+        if (n?.Completed != null && !n.Shelved && Find(n.Id) == null) Items.Add(n.Copy());
     }
 
     public void Snooze(Guid id, DateTime now)
@@ -235,7 +378,8 @@ internal sealed class Board
     public void Collect(Guid group, IEnumerable<Guid> others, double x, double y)
     {
         int order = 0;
-        foreach (var note in new[] { group }.Concat(others).Distinct().SelectMany(Stack).ToArray())
+        if (Stack(group).Any(n => n.Pinned)) return;
+        foreach (var note in new[] { group }.Concat(others).Distinct().SelectMany(Stack).Where(n => !n.Pinned).ToArray())
         {
             note.Group = group; note.Order = note.Slot = order++; note.X = x; note.Y = y; note.Spread = null;
         }
@@ -256,7 +400,7 @@ internal sealed class Board
     public void SpreadOrGather(Guid id, double x, double y, double width, double height)
     {
         var origin = Find(id);
-        if (origin?.Active != true) return;
+        if (origin?.Active != true || origin.Pinned) return;
         var stack = Stack(origin.Group);
         if (stack.Length == 1 && origin.Spread.HasValue)
         {

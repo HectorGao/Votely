@@ -6,6 +6,7 @@ public struct TimeChoice: Equatable, Codable, Sendable {
     public var leadMinutes: Int?
     public var schedule: Schedule {
         var plan = isReminder ? Schedule(reminder: time) : Schedule(deadline: time)
+        if isReminder, let leadMinutes { plan.deadline = time.addingTimeInterval(Double(leadMinutes) * 60) }
         plan.leadMinutes = leadMinutes
         return plan
     }
@@ -72,7 +73,10 @@ extension Draft {
             merged.leadMinutes = input.schedule.leadMinutes
             merged.setRepeat(input.schedule.repetition ?? prior.repetition, calendar: calendar)
         }
-        if let due = input.schedule.deadline {
+        // A time-only addendum can fill a missing deadline. Preserve a
+        // separately chosen deadline on an existing note.
+        if let due = input.schedule.deadline,
+           !(prior.deadline != nil && input.timeOnly && input.schedule.leadMinutes != nil) {
             merged.deadline = due
             merged.allDay = input.schedule.allDay
         }
@@ -175,12 +179,16 @@ public enum MandarinTime {
                 return uncertain("请确认重复日期和时间")
             }
             var parsed = parse(plain, now: reference, calendar: calendar)
-            guard let anchor = parsed.schedule.reminder, parsed.schedule.deadline == nil,
+            guard let anchor = parsed.schedule.reminder,
+                  parsed.schedule.deadline == nil || parsed.schedule.leadMinutes != nil,
                   let fire = rule.next(after: now, matching: anchor, calendar: calendar) else {
                 return uncertain("请点时钟确认重复提醒的具体时刻")
             }
             let lead = parsed.schedule.leadMinutes
             parsed.schedule.reminder = fire
+            if let lead, parsed.schedule.deadline != nil {
+                parsed.schedule.deadline = fire.addingTimeInterval(Double(lead) * 60)
+            }
             parsed.schedule.leadMinutes = lead
             parsed.schedule.setRepeat(rule, calendar: calendar)
             if parsed.timeOnly { parsed.text = raw }
@@ -255,7 +263,7 @@ public enum MandarinTime {
                 }
                 return result
             }
-            if (alarm && result.schedule.reminder != nil) || (due && result.schedule.deadline != nil) {
+            if (alarm && result.schedule.reminder != nil) || ((due || before) && result.schedule.deadline != nil) {
                 return uncertain("一次只设一个提醒和一个截止，请点时钟选择")
             }
             let date: Date
@@ -324,6 +332,7 @@ public enum MandarinTime {
                 let choice = reminderTime(date)
                 guard choice.time > now else { return uncertain("提前提醒的时间已过，请重新选择") }
                 result.schedule.reminder = choice.time
+                if before { result.schedule.deadline = date }
                 result.schedule.leadMinutes = choice.leadMinutes
             } else { result.schedule.deadline = date }
             previous = date

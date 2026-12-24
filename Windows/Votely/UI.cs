@@ -18,7 +18,7 @@ internal static class UI
     public static bool Chinese;
     public static string T(string zh, string en) => Chinese ? zh : en;
     public static bool Dark = IsDark();
-    private static bool IsDark()
+    internal static bool IsDark()
     {
         try
         {
@@ -102,6 +102,41 @@ internal static class UI
     public static Border Gap(double height = 10, double width = 1) => new() { Height = height, Width = width };
     public static Border Pad(UIElement child, double x = 0, double y = 0, Brush fill = null, double radius = 8)
         => new() { Child = child, Background = fill, CornerRadius = new CornerRadius(radius), Padding = new Thickness(x,y,x,y) };
+    public static string DateLabel(DateTime when, bool allDay = false)
+    {
+        var today = DateTime.Today;
+        var date = when.Date == today ? T("今天","Today") : when.Date == today.AddDays(1) ? T("明天","Tomorrow") :
+            when.ToString(Chinese ? "M 月 d 日" : "MMM d", System.Globalization.CultureInfo.InvariantCulture);
+        return allDay ? date : date + " " + when.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    public static string Times(Note n)
+    {
+        if (n == null) return "";
+        return string.Join("   ·   ", new[] {
+            n.Reminder.HasValue ? T("提醒 ","Remind ") + DateLabel(n.Reminder.Value) : null,
+            n.Deadline.HasValue ? T("截止 ","Due ") + DateLabel(n.DisplayDeadline.Value, n.AllDay) : null
+        }.Where(t => t != null));
+    }
+
+    public static void Copy(string text)
+    {
+        try { Clipboard.SetText(text); }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            MessageBox.Show(T("剪贴板正忙，请重试。","Clipboard is busy. Try again."), "Votely");
+        }
+    }
+
+    public static TextBlock Center(string value, double size = 13, Brush tone = null, bool bold = false)
+    {
+        var label = Text(value, size, tone, bold);
+        label.TextAlignment = TextAlignment.Center;
+        return label;
+    }
+    public static Button Tool(UIElement view, string hint, Action action, bool primary = false, bool quiet = true)
+        => Hint(MakeButton(view, hint, action, primary, false, quiet), hint);
+
     public static Border Rule() => new() { Height = 1, Background = Edge, Margin = new Thickness(0, 10, 0, 10) };
     public static TextBox Field(string value, string name, int lines = 1)
     {
@@ -161,6 +196,13 @@ internal static class UI
             "eye" => "M2,12 Q12,-2 22,12 Q12,26 2,12 Z M12,8.5 A3.5,3.5 0 1,1 11.99,8.5",
             "plus" => "M4,12 H20 M12,4 V20",
             "close" => "M5,5 L19,19 M5,19 L19,5",
+            "search" => "M18,10 A8,8 0 1,1 17.99,10 M16,16 L22,22",
+            "flag" => "M5,21 V3 C9,1 15,7 20,3 V14 C15,17 9,12 5,14",
+            "settings" => "M3,6 H7 M13,6 H21 M3,18 H11 M17,18 H21 M7,6 A3,3 0 1,0 7,5.99 M11,18 A3,3 0 1,0 11,17.99",
+            "keyboard" => "M4,5 H20 Q22,5 22,7 V17 Q22,19 20,19 H4 Q2,19 2,17 V7 Q2,5 4,5 Z M6,9 h.1 M10,9 h.1 M14,9 h.1 M18,9 h.1 M6,12 h.1 M10,12 h.1 M14,12 h.1 M18,12 h.1 M8,15 H16",
+            "update" => "M20,10 A8.5,8.5 0 0,0 5,6 L3,9 M3,4 V9 H8 M4,14 A8.5,8.5 0 0,0 19,18 L21,15 M21,20 V15 H16",
+            "right" => "M4,12 H20 M14,6 L20,12 L14,18",
+            "archive" => "M3,4 H21 V8 H3 Z M5,8 V20 H19 V8 M10,12 H14",
             "mic" => "M9,5 A3,3 0 0,1 15,5 V12 A3,3 0 0,1 9,12 Z M5,11 A7,7 0 0,0 19,11 M12,18 V22 M9,22 H15",
             "stop" => "M6,5 H18 Q19,5 19,6 V18 Q19,19 18,19 H6 Q5,19 5,18 V6 Q5,5 6,5 Z",
             "check" => circle + "M7,12 L10,15 L17,8",

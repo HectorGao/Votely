@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using static Votely.UI;
 
@@ -52,6 +53,44 @@ internal sealed class SheetWindow : SurfaceWindow
     private TextBlock footer;
     private int turn;
     public bool Editing => editing.HasValue;
+    internal bool Dragging => dragging;
+    internal Guid? EditingId => editing;
+    private int transition;
+    internal void DesktopVisibility(bool visible)
+    {
+        int version = ++transition;
+        if (!visible && !IsVisible) return;
+        if (visible && !IsVisible) Show();
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            if (!visible) Hide();
+            return;
+        }
+        var scale = new ScaleTransform();
+        var offset = new TranslateTransform();
+        var transform = new TransformGroup();
+        transform.Children.Add(scale); transform.Children.Add(offset);
+        RenderTransformOrigin = new Point(.5, .5);
+        RenderTransform = transform;
+        var target = SystemParameters.WorkArea;
+        var curve = new CubicEase { EasingMode = visible ? EasingMode.EaseOut : EasingMode.EaseIn };
+        DoubleAnimation Move(double near, double far) =>
+            new(visible ? far : near, visible ? near : far, TimeSpan.FromMilliseconds(visible ? 245 : 205))
+            { EasingFunction = curve };
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, Move(1,.18));
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, Move(1,.18));
+        offset.BeginAnimation(TranslateTransform.XProperty, Move(0, target.Right - 45 - Left - Width / 2));
+        offset.BeginAnimation(TranslateTransform.YProperty, Move(0, target.Bottom - Top - ActualHeight / 2));
+        var fade = Move(1,0);
+        fade.Completed += (_, _) =>
+        {
+            if (retired || version != transition) return;
+            if (!visible) Hide();
+            BeginAnimation(OpacityProperty, null);
+            RenderTransform = Transform.Identity;
+        };
+        BeginAnimation(OpacityProperty, fade);
+    }
     public Guid Front => notes[0].Id;
     internal TextBlock PageLabel { get; private set; }
     internal TextBox BodyInput { get; private set; }
@@ -89,6 +128,7 @@ internal sealed class SheetWindow : SurfaceWindow
     {
         retired = true;
         hover.Stop();
+        draftTimer.Stop();
         Close();
     }
 
@@ -117,10 +157,10 @@ internal sealed class SheetWindow : SurfaceWindow
             Icon("edit", T("编辑正文","Edit note"), () => Edit(n.Id, false)),
             Icon("clock", T("设置时间","Set time"), () => Edit(n.Id, true)),
             Icon("pin", n.Pinned ? T("取消单张置顶","Unpin note") : T("单独置顶","Keep this note on top"),
-                () => session.Commit(b => b.Find(n.Id).Pinned = !n.Pinned), n.Pinned));
+                () => session.Commit(b => b.TogglePin(n.Id)), n.Pinned));
         int page = 1 + notes.Count(other => other.Slot < n.Slot);
         PageLabel = Text(notes.Length > 1 ? page + " / " + notes.Length : "", 11.5, Muted);
-        var heading = Row(grip, actions, H(layers, PageLabel));
+        var heading = Row(grip, actions, H(layers, notes.Length > 1 ? PageLabel : Text(T("桌面便签","Desktop note"),12,Muted,true)));
         int lineBreak = n.Text.IndexOf('\n');
         var title = Text(n.Title, 18, Ink, true);
         title.LineHeight = 25;
@@ -137,17 +177,30 @@ internal sealed class SheetWindow : SurfaceWindow
         content.Background = Brushes.Transparent;
         content.MinHeight = 40;
         content.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2) { Edit(n.Id, false); e.Handled = true; } };
-        Hint(content, T("双击编辑正文","Double-click to edit"));
+        Hint(content, T("双击改字，按住顶部点阵拖动","Double-click to edit. Drag the dotted grip to move."));
+        if (n.Choices?.Length > 0)
+        {
+            var choices = new WrapPanel();
+            foreach (int index in Enumerable.Range(0,n.Choices.Length))
+                if (n.Choices[index] > DateTime.Now)
+                    choices.Children.Add(Btn(DateLabel(n.Choices[index]), () => session.Choose(n.Id, index)));
+            content.Children.Add(Text(T("确认时间","Choose a time"), 12, Accent));
+            content.Children.Add(choices);
+        }
+        else if (n.NeedsTime)
+            content.Children.Add(Btn(T("请确认提醒时间","Check reminder time"), () => Edit(n.Id, true), quiet: true));
         footer = Text(notes.Length > 1 ? T("滚动翻页", "Scroll to flip") : n.Example ?
             T("示例便签", "Example note") : "", 12, Muted, false, true);
         if (notes.Length > 1) { footer.Cursor = Cursors.Hand; footer.MouseLeftButtonUp += (_, _) => Flip(1); }
-        var lower = H(SpreadButton(n),
+        var lower = H(SpreadButton(n), !n.Task ? Icon("archive",T("收起到「已收起」","Move to archived notes"),
+                () => session.Archive(n.Id)) : null,
             Btn(n.Repeat == Repeat.Once ? T("完成","Done") : T("完成本次","Done once"), () => session.Complete(n.Id)));
         var rail = new TimeRail();
         var timing = Timing(n, rail, false);
         var front = Pad(Stack(rail, Gap(4), heading, Gap(9), content, Gap(8), timing, Gap(6), Row(footer, lower)), 14, 7, Paper, 13);
         var body = Stack(front);
-        foreach (var other in notes.Skip(1).Take(3))
+        int layer = 0;
+        foreach (var other in notes.Skip(1).Take(2))
         {
             var previewRail = new TimeRail();
             var previewTitle = Hint(Text(other.Title, 13, Ink, true, true), T("翻到这一张", "Bring this note to the front"));
@@ -155,11 +208,17 @@ internal sealed class SheetWindow : SurfaceWindow
             previewTitle.MouseLeftButtonUp += (_, _) => session.Reveal(other.Id);
             var row = Row(previewTitle, Timing(other, previewRail, true),
                 Icon("circle", T("完成这张便签","Mark this note done"), () => session.Complete(other.Id)));
-            body.Children.Add(Pad(Stack(previewRail, row), 14, 4, Surface, 10));
+            var behind = Pad(Stack(previewRail, row), 12, 5, Surface, 10);
+            behind.BorderThickness = new Thickness(1);
+            behind.BorderBrush = Edge;
+            layer++;
+            behind.Margin = new Thickness(5 * layer, -1, 5 * layer, 0);
+            body.Children.Add(behind);
         }
-        if (notes.Length > 4) body.Children.Add(Btn(T($"另有 {notes.Length - 4} 张", $"{notes.Length - 4} more notes"),
+        if (notes.Length > 3) body.Children.Add(Btn(T($"另有 {notes.Length - 3} 张", $"{notes.Length - 3} more notes"),
             () => menu.IsOpen = true, quiet: true));
         var paper = new Grid();
+        paper.ContextMenu = StackMenu();
         paper.Children.Add(body);
         paper.Children.Add(ResizeGrip());
         SetBody(paper);
@@ -238,7 +297,14 @@ internal sealed class SheetWindow : SurfaceWindow
             string title = n.Title.Length > 34 ? n.Title.Substring(0, 34) + "…" : n.Title;
             Add((n.Id == Front ? "✓  " : "    ") + title, () => session.Reveal(n.Id));
         }
-        var otherGroups = session.Data.Active.GroupBy(n => n.Group).Where(g => g.Key != group).ToArray();
+        var front = notes[0];
+        menu.Items.Add(new Separator());
+        Add(T("复制文字", "Copy text"), () => UI.Copy(front.Text));
+        if (front.Original != null) Add(T("复制最初的原话","Copy original words"), () => UI.Copy(front.Original));
+        Add(T("收起这张便签", "Archive this note"), () => session.Archive(front.Id));
+        if (notes.Length > 1) Add(T("从叠放中取出","Take out of stack"), () => session.Commit(b => b.Detach(front.Id)));
+        var otherGroups = session.Data.Active.Where(n => !n.Pinned && !front.Pinned)
+            .GroupBy(n => n.Group).Where(g => g.Key != group).ToArray();
         if (otherGroups.Length > 0)
         {
             menu.Items.Add(new Separator());
@@ -259,19 +325,22 @@ internal sealed class SheetWindow : SurfaceWindow
         if (!n.Edge.HasValue) return null;
         var date = n.Edge.Value;
         var label = Text("", compact ? 12 : 13, Muted, true, true);
-        var kind = Text((n.AlarmEdge ? T("提醒 ", "Remind ") : T("截止 ", "Due ")) +
-            date.ToString("MM/dd HH:mm"), 12.5, Muted, true, true);
+        string dueLabel = n.Deadline.HasValue ? DateLabel(n.DisplayDeadline.Value, n.AllDay) + T(" 截止", " due") : "";
+        string alarmLabel = n.Reminder.HasValue ? DateLabel(n.Reminder.Value) + T(" 提醒"," reminder") : "";
+        var kind = Text(n.Deadline.HasValue ? dueLabel : alarmLabel, 12.5, Muted, true, true);
         var symbol = new Border { Width = 19 };
         var content = compact ? (FrameworkElement)H(symbol, Gap(1,3), label) : Row(kind, label, H(symbol, Gap(1,4)));
         var row = Stack(content);
         row.VerticalAlignment = VerticalAlignment.Center;
-        if (!compact && n.Deadline.HasValue && n.Reminder.HasValue && n.Deadline != n.Reminder)
-            row.Children.Add(Text((n.AlarmEdge ? T("截止 ", "Due ") : T("提醒 ", "Remind ")) +
-                (n.AlarmEdge ? n.Deadline : n.Reminder).Value.ToString("MM/dd HH:mm"), 12, Muted));
+        if (!compact && n.Deadline.HasValue && n.Reminder.HasValue)
+            row.Children.Add(H(Mark("bell", Muted, 13), Gap(1,5), Text(alarmLabel, 12, Muted)));
+        if (!compact && n.Repeat != Repeat.Once)
+            row.Children.Add(H(Mark("update", Muted, 12), Gap(1,5),
+                Text(new[] { "", T("每天重复","Daily"), T("工作日重复","Weekdays"), T("每周重复","Weekly") }[(int)n.Repeat] +
+                    (n.Regular.HasValue ? T(" · 仅本次推迟", " · Snoozed once") : ""), 12, Muted)));
         row.Background = Brushes.Transparent;
         row.Cursor = Cursors.Hand;
-        Hint(row, (n.AlarmEdge ? T("提醒","Reminder") : T("截止","Deadline")) + " · " +
-            date.ToString("MM/dd HH:mm") + T(" · 点按修改"," · Click to edit"));
+        Hint(row, Times(n) + T(" · 点按修改"," · Click to edit"));
         row.MouseLeftButtonUp += (_, e) => { e.Handled = true; Edit(n.Id, true); };
         Scale? previous = null;
         ticks.Add(now =>
@@ -284,7 +353,11 @@ internal sealed class SheetWindow : SurfaceWindow
                 symbol.Child = Symbol(level, compact ? 13 : 15);
                 label.Foreground = kind.Foreground = Tone(level);
             }
-            var next = Countdown.Short(left, Chinese);
+            var distance = !compact && n.Deadline.HasValue ? (n.Deadline.Value - now).TotalSeconds : left;
+            if (!compact && n.Deadline.HasValue) kind.Foreground = Tone(Countdown.Level(n.Deadline, now));
+            var next = distance > 0 ? (compact ? Countdown.Short(distance, Chinese) :
+                T("还剩 " + Countdown.Short(distance, true), Countdown.Short(distance, false) + " left")) :
+                n.Deadline.HasValue ? T("已截止", "Due") : T("已到点", "Due");
             if (label.Text != next) label.Text = next;
             rail.Update(left, level);
         });
@@ -304,8 +377,14 @@ internal sealed class SheetWindow : SurfaceWindow
         if (n?.Active != true) return;
         ticks.Clear();
         editing = id;
-        BodyInput = time ? null : Field(n.Text, T("编辑便签","Edit note"), 4);
-        Clock = time ? new WhenEditor(n) : null;
+        BodyInput = time ? null : Field(n.BodyDraft ?? n.Text, T("编辑便签","Edit note"), 4);
+        Clock = time ? new WhenEditor(n.TimeDraft ?? n) : null;
+        if (Clock != null) Clock.Changed += () =>
+        {
+            Dispatcher.BeginInvoke(new Action(() => { if (Editing) { UpdateLayout(); Place(Left,Top); } }));
+            DraftSoon();
+        };
+        if (BodyInput != null) BodyInput.TextChanged += (_, _) => DraftSoon();
         var title = Text(time ? n.Title : T("编辑便签","Edit note"), 15, Ink, true, true);
         var view = Stack(Row(title, Icon("close", T("取消修改","Cancel changes"), ExitEdit)), Gap(9),
             time ? (UIElement)Clock.View : BodyInput, Gap(),
@@ -319,8 +398,33 @@ internal sealed class SheetWindow : SurfaceWindow
         if (BodyInput != null) { BodyInput.Focus(); BodyInput.CaretIndex = BodyInput.Text.Length; }
     }
 
+    private readonly DispatcherTimer draftTimer = new() { Interval = TimeSpan.FromMilliseconds(700) };
+    private void DraftSoon()
+    {
+        draftTimer.Stop();
+        draftTimer.Tick -= SaveDraft;
+        draftTimer.Tick += SaveDraft;
+        draftTimer.Start();
+    }
+    private void SaveDraft(object sender, EventArgs e) => PersistDraft();
+    internal bool PersistDraft()
+    {
+        draftTimer.Stop();
+        if (!Editing || session.Data.Find(editing.Value)?.Active != true) return true;
+        var snapshot = Clock?.Snapshot();
+        if (Clock != null && snapshot == null) return false;
+        return session.Commit(b =>
+        {
+            var n = b.Find(editing.Value);
+            if (BodyInput != null) n.BodyDraft = BodyInput.Text == n.Text ? null : BodyInput.Text;
+            if (Clock != null) n.TimeDraft = snapshot;
+        }, false);
+    }
+
     private void ExitEdit()
     {
+        draftTimer.Stop();
+        if (editing.HasValue) session.Commit(b => { var note = b.Find(editing.Value); if (note != null) { note.BodyDraft = null; note.TimeDraft = null; } }, false);
         editing = null;
         session.Refresh();
     }
@@ -337,14 +441,22 @@ internal sealed class SheetWindow : SurfaceWindow
         else
         {
             if (string.IsNullOrWhiteSpace(BodyInput.Text)) { BodyInput.Focus(); return; }
-            n.Edit(BodyInput.Text, n.Reminder, n.Deadline, n.Repeat);
+            var parsed = n.Edge == null && n.Text != BodyInput.Text &&
+                (BodyInput.Text.Contains("提醒我") || BodyInput.Text.Contains("提心我"))
+                ? Mandarin.Parse(BodyInput.Text, DateTime.Now) : null;
+            if (parsed?.Reminder != null && !Mandarin.NeedsReview(new[] { parsed }))
+            {
+                n.Original ??= BodyInput.Text;
+                n.Edit(parsed.Text, parsed.Reminder, parsed.Deadline, parsed.Repeat);
+                n.LeadMinutes = parsed.LeadMinutes;
+            }
+            else n.Edit(BodyInput.Text, n.Reminder, n.Deadline, n.Repeat);
         }
         editing = null;
         if (!session.Commit(board =>
         {
-            var target = board.Find(n.Id);
-            target.Edit(n.Text, n.Reminder, n.Deadline, n.Repeat);
-            board.Reveal(n.Id);
+            board.Items[board.Items.FindIndex(x => x.Id == n.Id)] = n;
+            if (board.Focus != n.Id) board.Reveal(n.Id);
         })) editing = n.Id;
     }
 
@@ -503,6 +615,7 @@ internal sealed class AlertWindow : SurfaceWindow
         var warning = n.Deadline > DateTime.Now && n.Deadline < DateTime.Now.AddMinutes(10) ?
             Text(T("推迟 10 分钟将晚于截止时间","Snoozing will go past the deadline"), 12, wine) : null;
         SetBody(Pad(Stack(Row(top, Icon("close", T("关闭提醒", "Dismiss reminder"), Confirm)), Gap(7), title,
+            n.Deadline.HasValue ? Text(T("截止 ","Due ") + DateLabel(n.DisplayDeadline.Value,n.AllDay), 13, Muted) : null,
             warning, Gap(14), Row(H(Dismiss), H(Snooze, Gap(1, 6), Done))), 16, 13));
         Frame.BorderBrush = wine;
         Closing += (_, e) =>

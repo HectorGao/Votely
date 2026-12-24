@@ -40,12 +40,20 @@ internal static class CoreChecks
         var silent = One("明天下午五点前交稿");
         Check(silent.Text == "交稿" && silent.Deadline == now.AddHours(32) && silent.Reminder == null, "silent deadline");
         var lead = One("明天下午三点开会，提前半个小时提醒我。");
-        Check(lead.Reminder == now.AddHours(29.5) && lead.Deadline == now.AddHours(30) && lead.Text == "开会", "early warning");
+        Check(lead.Reminder == now.AddHours(29.5) && lead.Deadline == null && lead.Text == "明天下午三点开会", "early warning");
         var both = One("明天下午四点半提醒我，五点前把评审稿发给林老师。");
         Check(both.Text == "把评审稿发给林老师" && both.Reminder == now.AddHours(31.5) &&
             both.Deadline == now.AddHours(32), "two clock times");
         var before = One("明天下午五点之前提醒我送件");
-        Check(before.Reminder == now.AddHours(31.75) && before.Deadline == now.AddHours(32), "15 minutes before");
+        Check(before.Reminder == now.AddHours(31.75) && before.Deadline == now.AddHours(32), "15 minutes before with deadline");
+        var boundary = One("明天下午五点前提醒我交稿");
+        Check(boundary.Reminder == now.AddHours(31.75) && boundary.Deadline == now.AddHours(32) &&
+              boundary.Text == "交稿" && boundary.AlarmEdge, "spoken boundary keeps both times");
+        var boundaryBoard = new Board();
+        boundaryBoard.Add(new[] { boundary }, 40, 40);
+        boundaryBoard.Dismiss(boundary.Id, boundary.Reminder.Value);
+        Check(boundaryBoard.Find(boundary.Id).Edge == boundary.Deadline && !boundaryBoard.Find(boundary.Id).NeedsAlert(boundary.Deadline.Value),
+            "edge advances to deadline without a duplicate popup");
         Check(One("每周五下午四点提醒我写周报").Repeat == Repeat.Weekly, "weekly");
         var weekday = One("每个工作日上午九点提醒我打卡");
         Check(weekday.Repeat == Repeat.Weekdays && weekday.Reminder == now.AddDays(3), "skip weekend");

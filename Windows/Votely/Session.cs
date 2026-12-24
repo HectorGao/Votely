@@ -20,6 +20,54 @@ internal sealed class Session : IDisposable
     public bool Closing { get; private set; }
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private DateTime lastTick;
+    private bool animateVisibility;
+
+    internal static string[] Examples(bool zh) => zh ? new[]
+    {
+        "说一句，留在桌面上\n按住 Ctrl + Alt + V 说「去买牛奶，然后取快递」。Ctrl + Alt + N 打字。拖右下角统一调大小。",
+        "让便签准时提醒你\n试说「一分钟后提醒我喝水」。点时钟设置每天、工作日或每周重复。只设截止会变色。",
+        "摇散，再按你的顺序叠好\n滚动翻页。按住顶部点阵快速来回摇动。长按片刻，再拖到其他便签上稍停，就能逐张带走。"
+    } : new[]
+    {
+        "Speak and pin a note\nHold Ctrl + Alt + V to dictate a list in Mandarin. Type with Ctrl + Alt + N. Drag the corner to resize all notes.",
+        "Get a timely reminder\nClick the clock to repeat daily, on weekdays, or weekly. A deadline alone changes the color without an alert.",
+        "Shake apart and stack again\nScroll to flip. Shake the dotted grip to spread the stack. Hold, drag and pause over another note to collect it."
+    };
+
+    internal void ChangeLanguage(bool zh)
+    {
+        Commit(b =>
+        {
+            b.Chinese = zh;
+            var titles = Examples(zh);
+            foreach (var n in b.Items.Where(n => n.Example && n.BodyDraft == null && n.TimeDraft == null))
+            {
+                int slot = n.DemoSlot ?? n.Slot;
+                if (slot >= 0 && slot < titles.Length) n.Text = titles[slot];
+            }
+        });
+    }
+
+    internal void ShowExamples()
+    {
+        var area = SystemParameters.WorkArea;
+        Commit(b => b.ShowExamples(Examples(b.Chinese), area.Right - 395, area.Top + 34));
+    }
+
+    internal void HideExamples() => Commit(b =>
+    {
+        foreach (var n in b.Active.Where(n => n.Example).ToArray())
+        {
+            if (n.BodyDraft != null || n.TimeDraft != null) n.Example = false;
+            else b.Archive(n.Id, DateTime.Now);
+        }
+    });
+    internal void Choose(Guid id, int index)
+    {
+        var item = Data.Find(id);
+        if (item?.Active == true && item.Choices != null && index >= 0 && index < item.Choices.Length &&
+            item.Choices[index] > DateTime.Now) Commit(b => b.Find(id).UseChoice(index));
+    }
 
     public Session(Library file, bool testing)
     {
@@ -27,19 +75,10 @@ internal sealed class Session : IDisposable
         Testing = testing;
         Data = file.Read();
         Chinese = Data.Chinese;
+        Dark = Data.Theme == Appearance.Dark || (Data.Theme == Appearance.System && IsDark());
         Hub = new HubWindow(this);
         Tray = new Tray(this, !testing);
-        if (!Data.TourDone && !Data.Items.Any())
-        {
-            var when = DateTime.Now;
-            var examples = new[]
-            {
-                new Note { Text = T("按住 Ctrl + Alt + V 说话","Hold Ctrl + Alt + V to speak"), Example = true },
-                new Note { Text = T("双击正文修改便签","Double-click to edit this note"), Deadline = when.AddDays(7), Example = true },
-                new Note { Text = T("滚动翻页，点圆圈完成","Scroll to flip. Click a circle to finish."), Deadline = when.AddHours(6), Example = true }
-            };
-            Add(examples);
-        }
+        if (!Data.TourDone && !Data.Items.Any()) ShowExamples();
         Refresh();
         if (!Data.TourDone) Hub.Welcome();
         timer.Tick += (_, _) => Tick();
@@ -59,6 +98,7 @@ internal sealed class Session : IDisposable
                 "Votely", MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }
+        if (next.Theme != Data.Theme) Dark = next.Theme == Appearance.Dark || (next.Theme == Appearance.System && IsDark());
         Data = next;
         Chinese = Data.Chinese;
         if (refresh) Refresh();
@@ -72,12 +112,18 @@ internal sealed class Session : IDisposable
         return Commit(board =>
         {
             board.Add(notes, work.Right - 395 - 32 * step, work.Top + 30 + step * 42);
-            if (clearDraft) { board.Draft = ""; board.DraftClock = null; board.KeepOriginal = false; }
+            if (clearDraft) { board.Draft = ""; board.DraftClock = null; board.KeepOriginal = false; board.DraftParts = null; board.DraftMarked = false; board.DraftSource = null; }
         });
     }
 
     public void Complete(Guid id) => Commit(b => b.Complete(id, DateTime.Now));
-    public void ToggleDesktop() => Commit(b => b.Hidden = !b.Hidden);
+    public void Archive(Guid id) => Commit(b => b.Archive(id, DateTime.Now));
+    public void ToggleDesktop()
+    {
+        animateVisibility = true;
+        try { Commit(b => b.Hidden = !b.Hidden); }
+        finally { animateVisibility = false; }
+    }
     public void ToggleTop() => Commit(b => b.OnTop = !b.OnTop);
     public void Focus(Guid? id) => Commit(b => { b.Focus = id; b.Hidden = false; });
     public void Reveal(Guid id)
@@ -116,14 +162,16 @@ internal sealed class Session : IDisposable
             bool focused = Data.Focus.HasValue;
             if (Data.Hidden || (focused && stack.All(n => n.Id != Data.Focus)))
             {
-                sheet.Hide();
+                if (animateVisibility) sheet.DesktopVisibility(false); else sheet.Hide();
                 continue;
             }
             if (focused) stack = stack.Where(n => n.Id == Data.Focus).ToArray();
             sheet.Topmost = Data.OnTop || stack[0].Pinned;
             sheet.Render(stack);
             sheet.ScalePaper(Data.Zoom);
-            if (!sheet.IsVisible) { sheet.Show(); Arrive(sheet); }
+            sheet.Place(stack[0].X, stack[0].Y);
+            if (animateVisibility) sheet.DesktopVisibility(true);
+            else if (!sheet.IsVisible) { sheet.Show(); Arrive(sheet); }
             sheet.Place(stack[0].X, stack[0].Y);
         }
         Hub.RefreshList();
@@ -162,7 +210,7 @@ internal sealed class Session : IDisposable
 
     public void Quit()
     {
-        if (!Hub.PersistDraft()) return;
+        if (!Hub.PersistDraft() || Sheets.Values.Any(s => !s.PersistDraft())) return;
         Closing = true;
         Application.Current.Shutdown();
     }

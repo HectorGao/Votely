@@ -15,8 +15,8 @@ encoded = event.get("inputs", {}).get("examples")
 if not encoded:
     sys.exit(0)
 clips = json.loads(encoded)
-if set(clips) != {"minute", "list", "meeting"}:
-    raise ValueError("Expected the three Votely example recordings")
+if set(clips) != {"minute", "list", "meeting", "before"}:
+    raise ValueError("Expected the four Votely example recordings")
 folder = Path(sys.argv[1])
 requirements = folder / "decoder.txt"
 requirements.write_text("imageio-ffmpeg==0.6.0 --hash=sha256:02fa47c83703c37df6bfe4896aab339013f62bf02c5ebf2dce6da56af04ffc0a\n")
