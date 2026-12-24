@@ -90,7 +90,7 @@ struct SettingsView: View {
                     .font(.system(size: 12)).padding(.leading, 10)
             }.padding(.top, 48).padding(.bottom, 21).padding(.horizontal, 12)
                 .frame(width: 169).background(Ink.surface)
-            VStack(alignment: .leading, spacing: selected == .general ? 14 : 18) {
+            VStack(alignment: .leading, spacing: selected == .general ? 14 : (selected == .reminders ? 16 : 18)) {
                 Text(L(selected.rawValue)).font(.system(size: 21, weight: .semibold))
                 switch selected {
                 case .general: general
@@ -199,7 +199,10 @@ struct SettingsView: View {
                     .contentShape(Rectangle()).hoverHelp(level.detail)
                 }
             }
-            hint(L("纸边的线越短，剩余时间越少。两道刻度代表 1 小时和 1 天。只设截止时间不会弹出提醒。"))
+            VStack(alignment: .leading, spacing: 5) {
+                hint(L("线越短，剩余时间越少。刻度代表 1 小时和 1 天。只设截止时静音。"))
+                hint(L("输入日期和任务，默认当天 09:00 提醒。写明时刻则提前 15 分钟。"))
+            }
         }
     }
 
