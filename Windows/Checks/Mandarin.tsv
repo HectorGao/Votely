@@ -29,9 +29,13 @@
 2027年1月8号要做ppt汇报，提前一天提醒我	save	做ppt汇报|28800|31140|once|day|
 2027年1月8日15:00做汇报，14:00提醒我	save	做汇报|30540|30600|once|time|
 2027年1月8日15:00做汇报，16:00提醒我	review	2027年1月8日15:00做汇报，16:00提醒我|-|-|once|time|
+2027年1月8日15:7做PPT汇报	review	2027年1月8日15:7做PPT汇报|-|-|once|time|
 2027年1月8日3点做PPT汇报	review	2027年1月8日3点做PPT汇报|-|-|once|time|29865/30585
 2027年1月8日不用做汇报	save	2027年1月8日不用做汇报|-|-|once|time|
+2027年1月8日之前完成汇报	save	完成汇报|-|31140|once|day|
 2027年1月8日做PPT汇报	save	做PPT汇报|30240|31140|once|day|
+2027年1月8日做PPT汇报（不要提醒）	save	做PPT汇报|-|31140|once|day|
+2027年1月8日做PPT汇报，请在上午8点提醒我	save	做PPT汇报|30180|31140|once|day|
 2027年1月8日做汇报或2027年1月9日做汇报	save	2027年1月8日做汇报或2027年1月9日做汇报|-|-|once|time|
 2027年1月8日已完成汇报	save	2027年1月8日已完成汇报|-|-|once|time|
 2027年1月8日早上八点提醒我交稿	save	交稿|30180|-|once|time|
@@ -154,6 +158,7 @@ Call Alex, 3:30	save	Call Alex, 3:30|-|-|once|time|
 整理照片，2 周后提醒我	save	整理照片|20160|-|once|time|
 整理照片，一个星期后提醒我	save	整理照片|10080|-|once|time|
 明天09:00提醒我检查	save	检查|1440|-|once|time|
+明天15:00有个PPT汇报	save	PPT汇报|1785|1800|once|time|
 明天上午 9:30提醒我给小林回电话。	save	给小林回电话|1470|-|once|time|
 明天上午九点前交稿，提前十五分钟提醒我	save	交稿|1425|1440|once|time|
 明天上午九点提醒我，下午两点提醒我	review	明天上午九点提醒我，下午两点提醒我|-|-|once|time|
@@ -176,6 +181,7 @@ Call Alex, 3:30	save	Call Alex, 3:30|-|-|once|time|
 明天交朋友	save	明天交朋友|-|-|once|time|
 明天开会	save	明天开会|-|-|once|time|
 明天早上九点有会	save	明天早上九点有会|-|-|once|time|
+明天要下雨	save	明天要下雨|-|-|once|time|
 明天要做PPT汇报	save	做PPT汇报|1440|2340|once|day|
 明天要是有空就看看	save	明天要是有空就看看|-|-|once|time|
 明年1月4日15:00提醒我交材料	review	明年1月4日15:00提醒我交材料|-|-|once|time|

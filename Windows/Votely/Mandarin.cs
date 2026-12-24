@@ -348,11 +348,12 @@ internal static class Mandarin
     // clock validation and choices, including the "before" deadline boundary.
     private static readonly Regex NumericDate = Pattern(@"(?<![0-9年月])([0-9]{4})[-/.]([0-9]{1,2})[-/.]([0-9]{1,2})(?![0-9./-])");
     private static readonly Regex WrittenDate = Pattern(@"(?<![0-9年月])" + Day);
-    private static readonly Regex Quiet = Pattern(@"(?:只设(?:置)?截止(?:日期|时间)?|只要截止|(?:不要|不用|不必|无需|不需要|别)提醒我?)");
-    private static readonly Regex PlanWords = Pattern(@"^(?:我要|我得|需要|要|计划|记得|请)(?!是|不要|求|约|点|素|闻|件)");
+    private static readonly Regex Quiet = Pattern(@"[（(]?(?:只设(?:置)?截止(?:日期|时间)?|只要截止|(?:不要|不用|不必|无需|不需要|别)提醒我?)[）)]?");
+    private static readonly Regex PlanWords = Pattern(@"^(?:我要|我得|需要|要|计划|记得|请|有一个|有一场|有个|有场)(?!是|不要|求|约|点|素|闻|件|下雨|下雪|降温)");
     private static readonly Regex Occasion = Pattern(@"^(?:汇报|演讲|答辩|参加|出差|面试|参会|演示|汇款|开题|考试|复诊|签约|缴费|报名|提交|召开)|(?:汇报|会议|答辩|面试|路演|演示|考试|复诊|预约|评审|开会|截止)$");
     private static readonly Regex EnglishTask = Pattern(@"(?i)^(?:present|prepare|send|call|meet|review|finish|submit|book|pay|write|buy|pick up|take|update|check|renew|return|attend|bring|email|visit|deliver|schedule|collect|meeting|appointment)\b|\b(?:meeting|appointment|presentation|review|interview)$");
     private static readonly Regex Historical = Pattern(@"(?:已经|已完成|了[，。！!]|取消|不再|不做|不打算|不要|不用|改期|原定|[？?]|[；;\n]|了$)");
+    private static readonly Regex IncompleteClock = Pattern(@"(?:[0-9]{1,2}\s*[:：]\s*[0-9]{0,2}|[0-9]{1,2}点[0-9]+)");
     private static readonly Regex DateConnector = Pattern(@"(?:在|于|定于|安排在|计划在)$");
 
     private static Note DatedTask(string input, DateTime now)
@@ -379,6 +380,7 @@ internal static class Mandarin
         if (suffix.Length > 0 && before.Length > 0 && !new[] { "我","我要","需要","要","计划","我计划" }.Contains(before))
             return Fallback();
         var body = suffix.Length == 0 ? before : suffix;
+        if (new[] { "之前", "以前", "前", "截止", "到期" }.Any(word => body.StartsWith(word))) return Fallback();
         var lead = Early.Match(body);
         if (lead.Success) body = body.Substring(0, lead.Index).Trim(Trim);
         var clocks = Clock.Matches(body);
@@ -406,14 +408,16 @@ internal static class Mandarin
             var marker = time.Groups["suffix"].Value;
             explicitAlarm = head.Length != 0 && (marker.Contains("提醒") || marker.Contains("通知我") || marker.Contains("叫我")) && !marker.Contains("前");
             if (marker.Length > 0 && !explicitAlarm) return Fallback();
-            clock = time.Value;
+            clock = time.Value.TrimStart('在', '于');
             body = body.Remove(time.Index, time.Length).Trim(Trim);
+            if (explicitAlarm && body.EndsWith("请")) body = body.Substring(0, body.Length - 1).Trim(Trim);
         }
         var intent = PlanWords.Match(body);
         body = body.Substring(intent.Length).Trim(Trim);
         if (body.Length == 0 || new[] { "提醒", "通知我", "叫我", "提心我", "截止", "到期" }.Any(body.Contains) ||
             UnparsedDate.IsMatch(body) || !(absolute || intent.Success || (before.Length > 0 && suffix.Length > 0) || silent) ||
             !(intent.Success || ActionStart.IsMatch(body) || Occasion.IsMatch(body) || (raw != input && EnglishTask.IsMatch(body)))) return Fallback();
+        if (IncompleteClock.IsMatch(body)) return Review(input);
         var start = DayFor(date, now);
         if (!start.HasValue || start.Value.AddDays(1) <= now) return Review(input);
         var note = Plain(body);

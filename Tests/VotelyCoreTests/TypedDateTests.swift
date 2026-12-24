@@ -124,3 +124,16 @@ func typeCalendarTasks(_ raw: String) throws {
     #expect(draft.text == "做汇报")
     #expect(draft.resolved(calendar: local).schedule == Schedule(reminder: jan(8, 8), deadline: jan(9), allDay: true))
 }
+
+@Test func calendarLanguageDoesNotSwallowDeadlineMarkersOrMalformedTime() {
+    let due = typed("2027年1月8日之前完成汇报")
+    #expect(due.text == "完成汇报")
+    #expect(due.schedule == Schedule(deadline: jan(9), allDay: true))
+    let broken = typed("2027年1月8日15:7做PPT汇报")
+    #expect(broken.caution != nil)
+    #expect(broken.schedule == Schedule())
+    #expect(typed("明天要下雨").schedule == Schedule())
+    #expect(typed("2027年1月8日做PPT汇报（不要提醒）").text == "做PPT汇报")
+    #expect(typed("2027年1月8日做PPT汇报，请在上午8点提醒我").text == "做PPT汇报")
+    #expect(typed("明天15:00有个PPT汇报", at: jan(7, 10)).schedule.reminder == jan(8, 14, 45))
+}

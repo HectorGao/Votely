@@ -48,7 +48,24 @@ internal sealed class SystemAlerts
             step = "channel";
             var sender = Channel;
             step = "permission";
-            var setting = sender.Setting;
+            NotificationSetting setting;
+            try { setting = sender.Setting; }
+            catch (Exception ex) when (ex.HResult == unchecked((int)0x80070490))
+            {
+                // A new unpackaged app may not have a channel until its first
+                // notification. Only initialize a missing identity on opt-in.
+                step = "initialize";
+                var xml = new XmlDocument();
+                xml.LoadXml("<toast><visual><binding template=\"ToastGeneric\"><text>Votely</text></binding></visual><audio silent=\"true\"/></toast>");
+                var setup = new ToastNotification(xml) {
+                    SuppressPopup = true, ExpirationTime = DateTimeOffset.Now.AddSeconds(15),
+                    Tag = "setup", Group = "registration"
+                };
+                sender.Show(setup);
+                ToastNotificationManager.History.Remove(setup.Tag, setup.Group, identity);
+                step = "permission after initialization";
+                setting = sender.Setting;
+            }
             unavailable = setting != NotificationSetting.Enabled;
             LastFailure = unavailable ? setting.ToString() : null;
         }

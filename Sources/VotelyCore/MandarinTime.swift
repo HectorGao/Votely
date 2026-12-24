@@ -472,14 +472,15 @@ extension MandarinTime {
     private static let writtenDate = try! NSRegularExpression(
         pattern: #"(?<![0-9年月])(?:[0-9]{4}[-/.][0-9]{1,2}[-/.][0-9]{1,2}(?![0-9./-])|\#(day))"#)
     private static let quiet = try! NSRegularExpression(
-        pattern: "(?:只设(?:置)?截止(?:日期|时间)?|只要截止|(?:不要|不用|不必|无需|不需要|别)提醒我?)")
-    private static let planWords = try! NSRegularExpression(pattern: "^(?:我要|我得|需要|要|计划|记得|请)(?!是|不要|求|约|点|素|闻|件)")
+        pattern: "[（(]?(?:只设(?:置)?截止(?:日期|时间)?|只要截止|(?:不要|不用|不必|无需|不需要|别)提醒我?)[）)]?")
+    private static let planWords = try! NSRegularExpression(pattern: "^(?:我要|我得|需要|要|计划|记得|请|有一个|有一场|有个|有场)(?!是|不要|求|约|点|素|闻|件|下雨|下雪|降温)")
     private static let occasion = try! NSRegularExpression(
         pattern: "^(?:汇报|演讲|答辩|参加|出差|面试|参会|演示|汇款|开题|考试|复诊|签约|缴费|报名|提交|召开)|(?:汇报|会议|答辩|面试|路演|演示|考试|复诊|预约|评审|开会|截止)$")
     private static let englishTask = try! NSRegularExpression(
         pattern: #"(?i)^(?:present|prepare|send|call|meet|review|finish|submit|book|pay|write|buy|pick up|take|update|check|renew|return|attend|bring|email|visit|deliver|schedule|collect|meeting|appointment)\b|\b(?:meeting|appointment|presentation|review|interview)$"#)
     private static let historical = try! NSRegularExpression(
         pattern: "(?:已经|已完成|了[，。！!]|取消|不再|不做|不打算|不要|不用|改期|原定|[？?]|[；;\\n]|了$)")
+    private static let incompleteClock = try! NSRegularExpression(pattern: #"(?:[0-9]{1,2}\s*[:：]\s*[0-9]{0,2}|[0-9]{1,2}点[0-9]+)"#)
     private static let dateConnector = try! NSRegularExpression(pattern: "(?:在|于|定于|安排在|计划在)$")
 
     static func isDatePrefix(_ clause: String) -> Bool {
@@ -524,12 +525,15 @@ extension MandarinTime {
         guard suffix.isEmpty || before.isEmpty || ["我", "我要", "需要", "要", "计划", "我计划"].contains(before)
             else { return fallback() }
         var body = suffix.isEmpty ? before : suffix
+        // An explicit "by" is a silent deadline. Let the original parser
+        // handle it, including its time-only and custom reminder forms.
+        if ["之前","以前","前","截止","到期"].contains(where: body.hasPrefix) { return fallback() }
         let lead = advance.firstMatch(in: body, range: range(body))
         let offset = lead.map { (body as NSString).substring(with: $0.range(at: 1)) }
         if let lead { body = trim((body as NSString).substring(to: lead.range.location)) }
         var clocks = expression.matches(in: body, range: range(body))
         // "15:00 做汇报，14:00 提醒我" gives both times. A stated
-        // reminder always replaces the default lead, regardless of word order.
+        // reminder takes priority over the default lead.
         var additionalAlarm: String?
         if clocks.count == 2, let last = clocks.last, !silent, offset == nil,
            last.range(at: 6).location != NSNotFound, NSMaxRange(last.range) == (body as NSString).length {
@@ -552,8 +556,9 @@ extension MandarinTime {
             let marker = end.location == NSNotFound ? "" : (body as NSString).substring(with: end)
             explicitAlarm = !head.isEmpty && reminderWords.contains(where: marker.contains) && !marker.contains("前")
             guard marker.isEmpty || explicitAlarm else { return fallback() }
-            clock = (body as NSString).substring(with: time.range)
+            clock = trim((body as NSString).substring(with: time.range)).trimmingCharacters(in: CharacterSet(charactersIn: "在于"))
             body = trim((body as NSString).replacingCharacters(in: time.range, with: ""))
+            if explicitAlarm && body.hasSuffix("请") { body = trim(String(body.dropLast())) }
         }
         let intent = planWords.firstMatch(in: body, range: range(body))
         if let intent { body = trim((body as NSString).substring(from: NSMaxRange(intent.range))) }
@@ -564,6 +569,7 @@ extension MandarinTime {
               intent != nil || TaskSplitter.action.firstMatch(in: body, range: range(body)) != nil ||
               occasion.firstMatch(in: body, range: range(body)) != nil ||
               (date != label && englishTask.firstMatch(in: body, range: range(body)) != nil) else { return fallback() }
+        if incompleteClock.firstMatch(in: body, range: range(body)) != nil { return review("请检查日期和时间") }
         guard let start = dateFor(date, now: now, calendar: calendar),
               let end = calendar.date(byAdding: .day, value: 1, to: start), end > now else { return review() }
         var result = Interpretation(text: body)

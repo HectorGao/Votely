@@ -86,8 +86,12 @@ struct InlinePaper: View {
                     .font(.system(size: 17, weight: .medium)).lineSpacing(4)
                     .padding(.horizontal, -5).frame(height: 108).focused($hasFocus)
                     .accessibilityLabel(L("在桌面修改便签"))
-                if let time = editor.draft.inlineReminder(for: note, now: workspace.now)?.schedule {
-                    ScheduleLine(plan: time, now: workspace.now)
+                if !editor.keepInlineText, let time = editor.draft.inlineReminder(for: note, now: workspace.now)?.schedule {
+                    HStack(spacing: 4) {
+                        ScheduleLine(plan: time, now: workspace.now)
+                        Spacer(minLength: 0)
+                        Tool(symbol: "xmark.circle", title: L("仅保留文字")) { editor.keepInlineText = true }
+                    }
                 }
                 if let error = editor.issue ?? workspace.storageNotice {
                     Text(error).foregroundStyle(Ink.wine).font(.system(size: 12))

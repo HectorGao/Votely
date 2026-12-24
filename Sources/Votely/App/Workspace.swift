@@ -408,7 +408,8 @@ final class Workspace {
             let date = Date()
             guard let old = board.note(id), local.validate(now: date, previous: old.schedule) else { return false }
             var draft = local.draft
-            if let parsed = draft.inlineReminder(for: old, now: date) {
+            if local.keepInlineText { draft.customSchedule = old.schedule }
+            else if let parsed = draft.inlineReminder(for: old, now: date) {
                 draft.sourceText = draft.text
                 draft.text = parsed.text
                 draft.customSchedule = parsed.schedule

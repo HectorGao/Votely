@@ -48,6 +48,7 @@ internal sealed class SheetWindow : SurfaceWindow
     private readonly List<Action<DateTime>> ticks = new();
     private Note[] notes;
     private Guid? editing;
+    private bool keepInlineText;
     private bool retired;
     private long lastWheel;
     private TextBlock footer;
@@ -94,6 +95,7 @@ internal sealed class SheetWindow : SurfaceWindow
     public Guid Front => notes[0].Id;
     internal TextBlock PageLabel { get; private set; }
     internal TextBox BodyInput { get; private set; }
+    internal Button KeepText { get; private set; }
     internal WhenEditor Clock { get; private set; }
 
     public SheetWindow(Session app, Guid key) : base(344, "Votely")
@@ -384,12 +386,17 @@ internal sealed class SheetWindow : SurfaceWindow
             Dispatcher.BeginInvoke(new Action(() => { if (Editing) { UpdateLayout(); Place(Left,Top); } }));
             DraftSoon();
         };
+        keepInlineText = false;
         var preview = Text("", 12, Muted);
+        DockPanel suggestion = null;
+        KeepText = Icon("close",T("仅保留文字","Keep text only"),() => { keepInlineText = true; PreviewTime(); });
+        suggestion = Row(preview,KeepText);
         void PreviewTime()
         {
             var parsed = ParseEdit(n);
             preview.Text = Times(parsed ?? n);
-            preview.Visibility = preview.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            KeepText.Visibility = parsed == null ? Visibility.Collapsed : Visibility.Visible;
+            suggestion.Visibility = preview.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             preview.Foreground = Tone(Countdown.Level((parsed ?? n).Edge, DateTime.Now));
         }
         if (BodyInput != null)
@@ -399,7 +406,7 @@ internal sealed class SheetWindow : SurfaceWindow
         }
         var title = Text(time ? n.Title : T("编辑便签","Edit note"), 15, Ink, true, true);
         var view = Stack(Row(title, Icon("close", T("取消修改","Cancel changes"), ExitEdit)), Gap(9),
-            time ? (UIElement)Clock.View : Stack(BodyInput, Gap(5), preview), Gap(),
+            time ? (UIElement)Clock.View : Stack(BodyInput, Gap(5), suggestion), Gap(),
             Row(Text("Ctrl + Enter", 12, Muted), H(Btn(T("取消","Cancel"), ExitEdit, quiet: true),
                 Btn(T("保存","Save"), SaveEdit, true))));
         SetBody(Pad(view, 16, 12));
@@ -443,7 +450,7 @@ internal sealed class SheetWindow : SurfaceWindow
 
     private Note ParseEdit(Note n)
     {
-        if (n.Edge.HasValue || BodyInput.Text == n.Text) return null;
+        if (keepInlineText || n.Edge.HasValue || BodyInput.Text == n.Text) return null;
         var parsed = Mandarin.Parse(BodyInput.Text, DateTime.Now);
         return parsed.Edge.HasValue && !Mandarin.NeedsReview(new[] { parsed }) ? parsed : null;
     }

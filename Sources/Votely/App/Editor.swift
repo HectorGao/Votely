@@ -16,6 +16,7 @@ final class Editor: Identifiable {
         }
     }
     var timing = false
+    var keepInlineText = false
     var problem: EntryIssue?
     var issue: String? { problem?.message }
     var focus = UUID()

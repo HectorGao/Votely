@@ -757,6 +757,13 @@ import UserNotifications
             try check(app.finishInline() && app.board.note(untimed)?.schedule == schedule &&
                       app.board.note(untimed)?.text == "做ppt汇报", "inline task recognizes the same two times")
             app.complete(untimed)
+            let literal = try create("汇报原文")
+            app.editInPlace(literal)
+            app.inlineEditor?.type(raw)
+            app.inlineEditor?.keepInlineText = true
+            try check(app.finishInline() && app.board.note(literal)?.text == raw &&
+                      app.board.note(literal)?.schedule == Schedule(), "inline keep text dismisses the suggested schedule")
+            app.complete(literal)
         }
 
         func checkExampleStack() async throws {
