@@ -105,13 +105,16 @@ internal static class WindowsChecks
                 try
                 {
                     var isolated = new Board { SystemReminders = true };
-                    var soon = new Note { Text = "Reminder & <sample>", Reminder = DateTime.Now.AddSeconds(5) };
+                    var soon = new Note { Text = "Reminder & <sample>", Reminder = DateTime.Now.AddSeconds(5).AddTicks(17) };
                     var later = new Note { Text = "Later", Reminder = DateTime.Now.AddHours(2) };
                     isolated.Add(new[] { soon, later }, 1, 1);
+                    var disk = new Library(Path.Combine(folder, "notification-check"));
+                    disk.Write(isolated);
                     Check(service.Schedule(isolated) == 2, "Windows stores both scheduled notifications · " + service.LastFailure);
                     await Task.Delay(14000);
-                    service.Resume(isolated);
-                    Check(isolated.Find(soon.Id).Acknowledged && !isolated.Find(later.Id).Acknowledged,
+                    var reopened = disk.Read();
+                    service.Resume(reopened);
+                    Check(reopened.Find(soon.Id).Acknowledged && !reopened.Find(later.Id).Acknowledged,
                         "Windows delivered only the first scheduled alert and resume prevents a duplicate · " + service.LastFailure);
                 }
                 finally { service.Resume(); }

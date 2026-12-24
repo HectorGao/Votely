@@ -48,6 +48,17 @@ final class WheelChecks {
         if momentum { cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: 1) }
         guard let event = NSEvent(cgEvent: cg), event.hasPreciseScrollingDeltas == precise,
               event.momentumPhase.isEmpty != momentum else { throw Smoke.Failure(description: "wheel conversion") }
+        // The checks run in nonactivating panels alongside other apps. A
+        // background scroll must leave both values untouched. Restore our test
+        // window only when focus left the checks app, never across its panels.
+        if !panel.isKeyWindow && NSApp.keyWindow == nil {
+            let editor = panel === windows.hub ? app.editor : app.inlineEditor
+            let before = editor?.schedule
+            panel.sendEvent(event)
+            try check(editor?.schedule == before, "an unfocused clock ignores the wheel")
+            panel.makeKey()
+        }
+        guard panel.isKeyWindow else { throw Smoke.Failure(description: "clock lost keyboard focus") }
         panel.sendEvent(event)
     }
 

@@ -82,7 +82,10 @@ internal sealed class SystemAlerts
     private static string Tag(Note item)
     {
         // Unique per occurrence, including snoozes. No note contents in tags.
-        var token = item.Id.ToString("N") + item.Reminder.Value.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        // Board JSON retains milliseconds, not the sub-millisecond ticks
+        // produced by relative alarms. Identify the same occurrence on reload.
+        long milliseconds = item.Reminder.Value.ToUniversalTime().Ticks / TimeSpan.TicksPerMillisecond;
+        var token = item.Id.ToString("N") + milliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         using var hash = System.Security.Cryptography.SHA256.Create();
         return BitConverter.ToString(hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes(token)),0,7).Replace("-","");
     }
