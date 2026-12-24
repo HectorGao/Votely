@@ -13,7 +13,7 @@ namespace Votely;
 
 internal sealed class HubWindow : SurfaceWindow, IDisposable
 {
-    private enum Page { All, History, Archive, Compose, Settings }
+    private enum Page { All, History, Archive, Compose }
     private Page page;
     private readonly Session session;
     internal readonly Dictation voice;
@@ -583,50 +583,14 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
     {
         if (session.Guide.IsVisible) { session.Guide.Activate(); return; }
         HidePanel();
-        if (!IsVisible) session.Guide.Open();
+        if (!IsVisible) { session.Settings.Dismiss(); session.Guide.Open(); }
     }
-
-    private bool ChangeLanguage() => session.Commit(b => b.Chinese = !b.Chinese);
 
     public void Settings()
     {
-        if (!Leave()) return;
-        page = Page.Settings;
-        var symbols = new System.Windows.Controls.Primitives.UniformGrid { Columns = 5 };
-        foreach (Scale level in Enum.GetValues(typeof(Scale)))
-        {
-            var label = Text(ScaleText(level), 11, Tone(level), true);
-            label.TextAlignment = TextAlignment.Center;
-            symbols.Children.Add(Stack(Symbol(level, 19), Gap(8), label));
-        }
-        var body = Stack(Header(T("设置", "Settings"), Icon("list", T("全部便签", "All notes"), () => Open())),
-            Gap(14), Row(Text(T("界面语言","Language"), 14, Ink, true),
-                Btn(Chinese ? "English" : "简体中文", () => { if (ChangeLanguage()) Settings(); })), Gap(9),
-            Row(Text(T("全部置顶","Keep all on top"), 14, Ink, true),
-                Btn(Data.OnTop ? T("开","On") : T("关","Off"), () => { session.ToggleTop(); Settings(); })),
-            Rule(), Text(T("提醒与时间","Reminders"), 14, Ink, true), Gap(),
-            Pad(symbols, 4, 12, Surface), Gap(),
-            Text(T("便签上方的线越短，剩余时间越少。只设截止时间不会弹窗。收起后仍能提醒，退出应用后暂停。",
-                "The bar shortens as time runs out. Deadlines are silent. Alerts work with notes hidden while Votely is running."), 13, Muted),
-            Rule(), Text(T("快速操作", "Shortcuts"), 14, Ink, true), Gap(9),
-            Row(Text(T("新建便签","New note")), Text("Ctrl + Alt + N", 13, Muted)),
-            Gap(6), Row(Text(T("按住口述","Hold to dictate")), Text("Ctrl + Alt + V", 13, Muted)),
-            Gap(6), Row(Text(T("显示或收起便签","Show or hide notes")), Text(T("Alt 点托盘图标","Alt-click tray icon"), 13, Muted)),
-            Rule(), Row(Text("Votely " + typeof(Program).Assembly.GetName().Version.ToString(3) + " · Windows", 12, Muted), H(Btn(T("新手引导","Tour"), Welcome),
-            Btn(T("退出","Quit"), session.Quit, quiet:true))));
-        if (Data.Active.Any(n => n.Example))
-        {
-            body.Children.Add(Gap(8));
-            body.Children.Add(Btn(T("收起未改写的示例","Clear unedited examples"), () =>
-            {
-                session.Commit(b =>
-                {
-                    foreach (var item in b.Active.Where(n => n.Example).ToArray()) b.Complete(item.Id, DateTime.Now);
-                });
-                Settings();
-            }));
-        }
-        Display(body);
+        if (session.Guide.Capturing) { session.Guide.Activate(); return; }
+        HidePanel();
+        if (!IsVisible) session.Settings.Open();
     }
 
     public void Dispose()

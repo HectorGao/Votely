@@ -354,6 +354,27 @@ internal sealed class Board
             n.Advance(now.Date.AddTicks(-1));
     }
 
+    // Merge the nearest occurrences so a single daily series cannot crowd
+    // other notes out of the Windows notification queue.
+    public IEnumerable<Note> Upcoming(DateTime now, int capacity)
+    {
+        var queue = Active.Where(n => n.Reminder.HasValue).Select(n => n.Copy()).ToList();
+        foreach (var item in queue)
+        {
+            if (!item.Acknowledged && item.Reminder > now) continue;
+            if (item.Repeat == Repeat.Once || item.Reminder.Value.Year >= 9998) item.Reminder = null;
+            else item.Advance(now);
+        }
+        for (int i = 0; i < capacity; i++)
+        {
+            var first = queue.Where(n => n.Reminder > now).OrderBy(n => n.Reminder).FirstOrDefault();
+            if (first == null) yield break;
+            yield return first.Copy();
+            if (first.Repeat == Repeat.Once || first.Reminder.Value.Year >= 9998) queue.Remove(first);
+            else first.Advance(first.Reminder.Value);
+        }
+    }
+
     public void Dismiss(Guid id, DateTime now)
     {
         var n = Find(id);

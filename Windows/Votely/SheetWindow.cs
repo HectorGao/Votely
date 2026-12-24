@@ -611,7 +611,7 @@ internal sealed class AlertWindow : SurfaceWindow
     internal readonly Button Done, Snooze, Dismiss;
     internal Guid NoteId => note.Id;
 
-    public AlertWindow(Session app, Note n, int total) : base(362, T("Votely 提醒", "Votely reminder"))
+    public AlertWindow(Session app, Note n, int total, bool preview = false) : base(362, T("Votely 提醒", "Votely reminder"))
     {
         note = n;
         count = total;
@@ -621,14 +621,21 @@ internal sealed class AlertWindow : SurfaceWindow
         var top = H(Hint(Mark("bell", wine), T("到点提醒", "Reminder")), Gap(1, 7),
             Text(T("到点提醒  ", "Reminder  ") + n.Reminder.Value.ToString("HH:mm") +
                 (total > 1 ? "  ·  +" + (total - 1) : ""), 13, wine, true));
-        void Confirm() => app.Commit(b => b.Dismiss(n.Id, DateTime.Now));
+        void Confirm()
+        {
+            if (preview) Retire();
+            else app.Commit(b => b.Dismiss(n.Id, DateTime.Now));
+        }
         var title = Text(n.Text, 18, Ink, true);
         title.MaxHeight = 90;
-        title.MouseLeftButtonUp += (_, _) => { Confirm(); app.Reveal(n.Id); };
-        title.Cursor = Cursors.Hand;
-        Hint(title, T("显示这张便签","Reveal this note"));
-        Done = Btn(T("完成","Done"), () => app.Complete(n.Id), true);
-        Snooze = Btn(T("10 分钟后提醒","Snooze 10 min"), () => app.Commit(b => b.Snooze(n.Id, DateTime.Now)));
+        if (!preview)
+        {
+            title.MouseLeftButtonUp += (_, _) => { Confirm(); app.Reveal(n.Id); };
+            title.Cursor = Cursors.Hand;
+            Hint(title, T("显示这张便签","Reveal this note"));
+        }
+        Done = Btn(T("完成","Done"), preview ? Confirm : () => app.Complete(n.Id), true);
+        Snooze = Btn(T("10 分钟后提醒","Snooze 10 min"), preview ? Confirm : () => app.Commit(b => b.Snooze(n.Id, DateTime.Now)));
         Dismiss = Btn(T("知道了","Dismiss"), Confirm, quiet: true);
         var warning = n.Deadline > DateTime.Now && n.Deadline < DateTime.Now.AddMinutes(10) ?
             Text(T("推迟 10 分钟将晚于截止时间","Snoozing will go past the deadline"), 12, wine) : null;

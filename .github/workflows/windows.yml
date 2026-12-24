@@ -50,6 +50,7 @@ jobs:
           $name = "Votely-$version-Windows-x64.exe"
           $exe = Join-Path $dir.FullName $name
           Copy-Item $source.FullName $exe
+          $env:VOTELY_TEST_NOTIFICATIONS = '1'
           $proc = Start-Process -FilePath $exe -WorkingDirectory $dir.FullName -ArgumentList "--self-test ""$report""" -PassThru
           $ok = $proc.WaitForExit(225000)
           $result = Join-Path $report 'result.txt'

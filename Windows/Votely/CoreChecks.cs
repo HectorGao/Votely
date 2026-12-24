@@ -73,6 +73,13 @@ internal static class CoreChecks
         cycles.AdvanceRepeats(now.AddDays(4).AddHours(8));
         Check(cycles.Find(repeating.Id).Deadline == firstDue.AddDays(4) &&
             cycles.Find(repeating.Id).NeedsAlert(firstDue.AddDays(4)), "resume on today's cycle after several days away");
+        var alerts = new Board();
+        alerts.Add(new[] { One("每天上午十点提醒我开会"), One("半小时后提醒我取快递"), One("明天上午九点前交稿") },0,0);
+        var queued = alerts.Upcoming(now, 64).ToArray();
+        Check(queued.Length == 64 && queued[0].Text == "取快递" && queued[1].Text == "开会" &&
+              queued[2].Reminder == now.AddDays(1).AddHours(1) && alerts.Active.Count() == 3 &&
+              alerts.Active.Single(n => n.Repeat == Repeat.Daily).Reminder == now.AddHours(1),
+              "system queue includes upcoming occurrences and omits silent deadlines without mutating notes");
         Check(One("每周五下午四点提醒我写周报").Repeat == Repeat.Weekly, "weekly");
         var weekday = One("每个工作日上午九点提醒我打卡");
         Check(weekday.Repeat == Repeat.Weekdays && weekday.Reminder == now.AddDays(3), "skip weekend");

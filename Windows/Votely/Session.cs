@@ -14,9 +14,11 @@ internal sealed class Session : IDisposable
     public readonly HubWindow Hub;
     public readonly GuideWindow Guide;
     public readonly WindowsUpdate Updates;
+    internal readonly SettingsWindow Settings;
+    internal readonly SystemAlerts SystemAlerts;
     internal bool RestartSafe => !Closing && !Hub.Recording && !Guide.IsVisible && !Sheets.Values.Any(s => s.Editing || s.Dragging)
         && Alert == null && !Data.Active.Any(n => !n.Acknowledged && n.Reminder <= DateTime.Now.AddMinutes(3));
-    internal bool CanRestart => RestartSafe && !Hub.IsVisible;
+    internal bool CanRestart => RestartSafe && !Hub.IsVisible && !Settings.IsVisible && Settings.Preview == null;
     public readonly Tray Tray;
     public readonly bool Testing;
     public readonly Dictionary<Guid, SheetWindow> Sheets = new();
@@ -81,10 +83,13 @@ internal sealed class Session : IDisposable
         Data = file.Read();
         UpdateDay(DateTime.Now);
         Chinese = Data.Chinese;
+        SystemAlerts = new SystemAlerts(testing);
+        if (Data.SystemReminders) Commit(SystemAlerts.Resume,false);
         Dark = Data.Theme == Appearance.Dark || (Data.Theme == Appearance.System && IsDark());
         Hub = new HubWindow(this);
         Guide = new GuideWindow(this);
         Updates = new WindowsUpdate(this);
+        Settings = new SettingsWindow(this);
         Tray = new Tray(this, !testing);
         if (!Data.TourDone && !Data.Items.Any()) ShowExamples();
         Refresh();
@@ -220,6 +225,8 @@ internal sealed class Session : IDisposable
             old.Retire();
         }
         if (next == null || Alert != null || Closing) return;
+        if (Data.SystemOnly && SystemAlerts.TryShow(next) && Commit(b => b.Dismiss(next.Id, now), false)) return;
+        Settings.Preview?.Retire();
         Alert = new AlertWindow(this, next, pending.Length);
         Alert.Show();
         var work = SystemParameters.WorkArea;
@@ -231,6 +238,7 @@ internal sealed class Session : IDisposable
     {
         if (!Hub.PersistDraft() || Sheets.Values.Any(s => !s.PersistDraft())) return;
         Closing = true;
+        if (!Testing) SystemAlerts.Schedule(Data);
         Application.Current.Shutdown();
     }
 

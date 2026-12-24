@@ -89,6 +89,22 @@ internal static class WindowsChecks
             b.TourDone = true;
             b.Items.RemoveAll(n => n.Example);
         });
+        if (Environment.GetEnvironmentVariable("VOTELY_TEST_NOTIFICATIONS") == "1")
+        {
+            var service = app.SystemAlerts;
+            if (service.Enable())
+            {
+                try
+                {
+                    var isolated = new Board { SystemReminders = true };
+                    isolated.Add(new[] { new Note { Text = "Reminder & <sample>", Reminder = DateTime.Now.AddHours(2) } }, 1, 1);
+                    Check(service.Schedule(isolated) == 1, "Windows stores a scheduled notification · " + service.LastFailure);
+                }
+                finally { service.Resume(); }
+                Check(service.LastFailure == null, "clear scheduled test notification");
+            }
+            else Log("SKIP system notifications unavailable here · " + service.LastFailure);
+        }
         var hub = app.Hub;
         string audio = Environment.GetEnvironmentVariable("VOTELY_TEST_AUDIO");
         bool examples = !string.IsNullOrEmpty(audio) && File.Exists(Path.Combine(audio, "minute.wav"));
@@ -382,8 +398,34 @@ internal static class WindowsChecks
         Check(hub.IsVisible && !app.Data.Hidden, "normal tray click opens the list");
         await Snap(hub, "library");
         hub.Settings();
-        await Snap(hub, "settings");
-        hub.HidePanel();
+        var settings = app.Settings;
+        Check(!hub.IsVisible && settings.IsVisible, "settings have their own window");
+        await Snap(settings, "settings");
+        settings.Zoom.Value = 1.2;
+        Check(app.File.Read().Zoom == 1.2, "resize all notes from settings");
+        settings.Zoom.Value = 1;
+        settings.Select(Preference.Shortcuts);
+        await Snap(settings, "settings-keys");
+        settings.Select(Preference.Updates);
+        await Snap(settings, "settings-updates");
+        Press(settings.ToggleInstall);
+        Check(app.File.Read().ManualInstall && !app.Data.SkipUpdateChecks, "manual update preference");
+        Press(settings.ToggleInstall);
+        Press(settings.ToggleCheck);
+        Check(!settings.ToggleInstall.IsEnabled && app.Data.SkipUpdateChecks, "stop automatic update checks");
+        Press(settings.ToggleCheck);
+        settings.Select(Preference.Reminders);
+        await Snap(settings, "settings-time");
+        int countBeforePreview = app.Data.Items.Count;
+        Press(settings.TryCard);
+        await Task.Delay(3400);
+        Check(settings.Preview?.IsVisible == true && app.Alert == null, "settings preview after three seconds");
+        Press(settings.Preview.Done);
+        Check(settings.Preview == null && app.Data.Items.Count == countBeforePreview, "preview never writes tasks");
+        Press(settings.SwitchLanguage);
+        Check(app.Data.Chinese && UI.Chinese, "language applies immediately");
+        Press(settings.SwitchLanguage);
+        settings.Dismiss();
         app.ToggleTop();
         Check(app.Sheets.Values.All(s => !s.Topmost), "global pin off");
         app.ToggleTop();
@@ -403,8 +445,11 @@ internal static class WindowsChecks
         app.Add(localized);
         await Snap(app.Sheets[app.Data.Find(localized[0].Id).Group], "desktop-zh");
         hub.Settings();
-        await Snap(hub, "settings-zh-dark");
-        hub.HidePanel();
+        settings.Select(Preference.General);
+        await Snap(settings, "settings-zh-dark");
+        settings.Select(Preference.Reminders);
+        await Snap(settings, "settings-time-zh");
+        settings.Dismiss();
         UI.Dark = false;
         app.Commit(b => b.Chinese = false);
         if (examples) await Speak("minute", true);
