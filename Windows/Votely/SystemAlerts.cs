@@ -84,7 +84,7 @@ internal sealed class SystemAlerts
         // Unique per occurrence, including snoozes. No note contents in tags.
         var token = item.Id.ToString("N") + item.Reminder.Value.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
         using var hash = System.Security.Cryptography.SHA256.Create();
-        return BitConverter.ToString(hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes(token)),0,8).Replace("-","");
+        return BitConverter.ToString(hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes(token)),0,7).Replace("-","");
     }
 
     private static XmlDocument Message(Note n)
@@ -121,6 +121,8 @@ internal sealed class SystemAlerts
             var sender = Channel;
             foreach (var n in sender.GetScheduledToastNotifications().Where(t => t.Group == "reminders").ToArray())
                 sender.RemoveFromSchedule(n);
+            if (testing && sender.GetScheduledToastNotifications().Any(t => t.Group == "reminders"))
+                throw new InvalidOperationException("Scheduled notifications were not cleared");
             foreach (var toast in ToastNotificationManager.History.GetHistory(identity))
                 if (toast.Group == "reminders") delivered.Add(toast.Tag);
         }
@@ -149,8 +151,10 @@ internal sealed class SystemAlerts
             {
                 var fire = item.Reminder.Value;
                 if (TimeZoneInfo.Local.IsInvalidTime(fire)) continue;
+                // The scheduler returns the object for cancellation. A separate
+                // developer ID is unnecessary and is rejected on some builds.
                 var notification = new ScheduledToastNotification(Message(item),new DateTimeOffset(fire))
-                { Id = Tag(item), Tag = Tag(item), Group = "reminders" };
+                { Tag = Tag(item), Group = "reminders" };
                 sender.AddToSchedule(notification);
                 count++;
             }

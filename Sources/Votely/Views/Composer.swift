@@ -225,19 +225,25 @@ struct ScheduleLine: View {
     let plan: Schedule
     let now: Date
     var body: some View {
-        HStack(spacing: 9) {
-            if let repeating = plan.repeatingLabel {
-                Label(L(repeating), systemImage: "repeat").foregroundStyle(Ink.muted)
-            }
-            if plan.reminder != nil {
-                Label(Stamp.reminder(plan, now: now), systemImage: "bell")
-                    .foregroundStyle(plan.deadline != nil ? Ink.muted : Ink.tone(plan.urgency(at: now)))
-            }
-            if plan.deadline != nil {
-                Label(Stamp.deadline(plan, now: now), systemImage: "flag")
-                    .foregroundStyle(Ink.tone(plan.urgency(at: now)))
-            }
-        }.labelStyle(.titleAndIcon).font(.system(size: 12)).monospacedDigit()
-            .lineLimit(1).minimumScaleFactor(0.83)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 9) { labels }.fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 5) { labels }
+        }
+        .labelStyle(.titleAndIcon).font(.system(size: 12)).monospacedDigit()
+        .lineLimit(1).minimumScaleFactor(0.83)
+    }
+
+    @ViewBuilder private var labels: some View {
+        if let repeating = plan.repeatingLabel {
+            Label(L(repeating), systemImage: "repeat").foregroundStyle(Ink.muted)
+        }
+        if plan.reminder != nil {
+            Label(Stamp.reminder(plan, now: now), systemImage: "bell")
+                .foregroundStyle(plan.deadline != nil ? Ink.muted : Ink.tone(plan.urgency(at: now)))
+        }
+        if plan.deadline != nil {
+            Label(Stamp.deadline(plan, now: now), systemImage: "flag")
+                .foregroundStyle(Ink.tone(plan.urgency(at: now)))
+        }
     }
 }
