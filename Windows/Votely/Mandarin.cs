@@ -27,6 +27,23 @@ internal static class Mandarin
     private static readonly Regex Verb = Pattern(@"(?:请)?(?:记得)?提[醒心]我?");
     private static readonly char[] Trim = " ，。,.；;、！!：:\r\n\t".ToCharArray();
 
+    // ASR pauses are only useful before an independent action, never in
+    // the middle of a time phrase ("十分钟 … 后提醒我") or a shopping list.
+    internal static string PunctuateSpeech(string speech)
+    {
+        var clauses = speech.Split('，');
+        if (clauses.Length == 1) return speech;
+        string text = clauses[0];
+        foreach (var clause in clauses.Skip(1))
+        {
+            if (ActionStart.IsMatch(clause) && !BareTime(text.Split('，').Last()) &&
+                !clause.StartsWith("提醒") && !Regex.IsMatch(text, @"(?:然后|最后|接着|记得|给|把|去|请|和|再)$"))
+                text += "，";
+            text += clause;
+        }
+        return text;
+    }
+
     public static List<Note> Split(string input, DateTime now)
     {
         var line = input.Trim();

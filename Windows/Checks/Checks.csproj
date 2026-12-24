@@ -8,5 +8,7 @@
     <Compile Include="../Votely/Board.cs" Link="Board.cs" />
     <Compile Include="../Votely/Mandarin.cs" Link="Mandarin.cs" />
     <Compile Include="../Votely/CoreChecks.cs" Link="CoreChecks.cs" />
+    <Compile Include="../Votely/SpeechDecoder.cs" Link="SpeechDecoder.cs" />
+    <Compile Include="../Votely/WaveFile.cs" Link="WaveFile.cs" />
   </ItemGroup>
 </Project>

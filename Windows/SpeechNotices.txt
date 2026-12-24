@@ -1,0 +1,14 @@
+Votely for Windows · Offline Mandarin dictation
+
+The original, unmodified INT8 encoder, decoder, joiner and vocabulary are
+from sherpa-onnx-streaming-zipformer-multi-zh-hans-2023-12-12 (Apache 2.0).
+https://huggingface.co/k2-fsa/sherpa-onnx-streaming-zipformer-multi-zh-hans-2023-12-12
+
+sherpa-onnx 2.0.4, The Next-gen Kaldi development team (Apache 2.0)
+https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.4
+
+ONNX Runtime 1.28.2, Microsoft Corporation (MIT)
+https://github.com/microsoft/onnxruntime/tree/v1.28.2
+
+The Windows application includes the Apache 2.0 license, the ONNX Runtime
+license and ONNX Runtime third-party notices below.

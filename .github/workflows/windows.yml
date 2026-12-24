@@ -1,5 +1,11 @@
 name: Windows desktop check
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      examples:
+        description: 'Optional public test fixtures only (minute, list, meeting). Never submit personal audio.'
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -7,7 +13,7 @@ permissions:
 jobs:
   desktop:
     runs-on: windows-2025
-    timeout-minutes: 9
+    timeout-minutes: 15
     defaults:
       run:
         shell: pwsh
@@ -18,6 +24,14 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
+      - name: Prepare pinned offline Mandarin model and isolated test recordings
+        run: |
+          $audio = Join-Path $env:RUNNER_TEMP 'Votely Mandarin'
+          python Windows/prepare_speech.py --samples "$audio"
+          if ($LASTEXITCODE) { throw "Could not prepare speech resources" }
+          python Windows/Checks/prepare_audio.py "$audio"
+          if ($LASTEXITCODE) { throw "Could not prepare speech examples" }
+          "VOTELY_TEST_AUDIO=$audio" >> $env:GITHUB_ENV
       - name: Check portable logic and build the x64 application
         run: |
           dotnet run --project Windows/Checks/Checks.csproj -c Release
@@ -37,7 +51,7 @@ jobs:
           $exe = Join-Path $dir.FullName $name
           Copy-Item $source.FullName $exe
           $proc = Start-Process -FilePath $exe -WorkingDirectory $dir.FullName -ArgumentList "--self-test ""$report""" -PassThru
-          $ok = $proc.WaitForExit(155000)
+          $ok = $proc.WaitForExit(225000)
           $result = Join-Path $report 'result.txt'
           if (Test-Path $result) { Get-Content $result }
           if (-not $ok -or $proc.ExitCode -ne 0 -or !(Test-Path $result) -or

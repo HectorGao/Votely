@@ -67,6 +67,25 @@ internal static class WindowsChecks
             b.Items.RemoveAll(n => n.Example);
         });
         var hub = app.Hub;
+        string audio = Environment.GetEnvironmentVariable("VOTELY_TEST_AUDIO");
+        bool examples = !string.IsNullOrEmpty(audio) && File.Exists(Path.Combine(audio, "minute.wav"));
+        async Task Speak(string name, bool hold = false)
+        {
+            hub.voice.Fixture = WaveFile.Read(Path.Combine(audio, name + ".wav"));
+            hub.voice.HoldFixture = hold;
+            hub.Compose(true);
+            var timer = Stopwatch.StartNew();
+            if (hold)
+            {
+                while (hub.Recording && hub.voice.PartialCount == 0 && timer.Elapsed.TotalSeconds < 8) await Task.Delay(25);
+                hub.EndVoice();
+            }
+            while (hub.Recording && timer.Elapsed.TotalSeconds < 20) await Task.Delay(25);
+            if (hub.voice.LastFailure != null) throw new Exception(hub.voice.LastFailure);
+            Log("ASR " + name + " => " + hub.voice.LastTranscript);
+            Check(!hub.Recording && hub.voice.PartialCount > 0 && !string.IsNullOrWhiteSpace(hub.voice.LastTranscript),
+                "offline incremental and final recognition " + name);
+        }
         hub.Welcome();
         await Snap(hub, "welcome");
         hub.Compose();
@@ -77,7 +96,26 @@ internal static class WindowsChecks
         Check(hub.Input.Text == "Keep a draft", "draft reopened");
         hub.Compose(true);
         Check(!hub.Recording && !hub.Input.IsReadOnly && hub.CaptureStatus == Dictation.Fallback &&
-              hub.Input.Text == "Keep a draft", "unavailable local dictation keeps the draft editable and explains Win+H");
+              hub.Input.Text == "Keep a draft", "missing microphone preserves the draft and explains permissions");
+        if (!string.IsNullOrEmpty(audio))
+        {
+            var assets = await Task.Run(() => SpeechAssets.Prepare(folder, false));
+            File.WriteAllText(Path.Combine(assets, "tokens.txt"), "simulated damaged cache");
+            await Speak("TEST_MEETING_T0000000351", true);
+            Check(hub.Input.Text.StartsWith("Keep a draft ") && hub.Input.Text.Contains("价格太高") &&
+                  !app.Data.Active.Any() && hub.IsVisible, "cold start repairs the model cache, recognizes Mandarin and appends to an existing draft");
+            hub.Input.Text = "Keep a draft";
+            hub.voice.Fixture = new short[SpeechDecoder.Rate * 2];
+            hub.Compose(true);
+            for (int i = 0; hub.Recording && i < 250; i++) await Task.Delay(30);
+            Check(!hub.Recording && hub.Input.Text == "Keep a draft" && hub.CaptureStatus == Dictation.NoSpeech, "silence never creates a note");
+            hub.voice.Fixture = WaveFile.Read(Path.Combine(audio, "DEV_T0000000000.wav"));
+            hub.Compose(true);
+            hub.HidePanel();
+            await Task.Delay(400);
+            Check(!app.Data.Active.Any() && app.File.Read().Draft == "Keep a draft", "cancelled audio cannot overwrite or publish the draft");
+            hub.Compose();
+        }
         hub.Input.Text = "Pick up a parcel";
         hub.ToggleClock();
         var row = hub.Clock.Alarm;
@@ -135,12 +173,27 @@ internal static class WindowsChecks
         Check(!app.File.Read().Items.Any(), "completed context-menu deletion persisted");
         Press(hub.UndoButton);
         Check(app.Data.History.Single().Id == first.Id && !app.Data.Active.Any(), "undo goes to history only");
-        hub.Compose();
-        hub.Input.Text = "十分钟后提醒我取快递，然后买牛奶，最后写周报。";
-        Press(hub.SaveButton);
+        if (examples)
+        {
+            await Speak("meeting");
+            var meeting = app.Data.Active.Single();
+            Check(meeting.Text == "开会" && meeting.Deadline == DateTime.Today.AddDays(1).AddHours(15) &&
+                meeting.Reminder == meeting.Deadline.Value.AddMinutes(-30), "speech sets an early alarm and a separate deadline");
+            app.Complete(meeting.Id);
+            await Speak("list", true);
+        }
+        else
+        {
+            Log("No reminder recordings supplied. Running typed examples.");
+            hub.Compose();
+            hub.Input.Text = "十分钟后提醒我取快递，然后买牛奶，最后写周报。";
+            Press(hub.SaveButton);
+        }
         Check(app.Data.Active.Count() == 3 && app.Data.Active.Count(n => n.Reminder.HasValue) == 1, "live composer splits a Mandarin transcript");
         var group = app.Data.Active.First().Group;
         var set = app.Data.Stack(group);
+        Check(set.Select(n => n.Text).SequenceEqual(new[] { "取快递", "买牛奶", "写周报" }) &&
+            set[0].Reminder > DateTime.Now.AddMinutes(9.8), "three ordered tasks, only the first is timed");
         foreach (var n in set) app.Complete(n.Id);
         var reference = DateTime.Now;
         var samples = new[] {
@@ -209,13 +262,17 @@ internal static class WindowsChecks
         hub.HidePanel();
         UI.Dark = false;
         app.Commit(b => b.Chinese = false);
-        hub.Compose();
-        hub.Input.Text = "一分钟后提醒我喝水";
+        if (examples) await Speak("minute", true);
+        else
+        {
+            hub.Compose();
+            hub.Input.Text = "一分钟后提醒我喝水";
+            Press(hub.SaveButton);
+        }
         var watch = Stopwatch.StartNew();
-        Press(hub.SaveButton);
         var water = app.Data.Active.Single(n => n.Text == "喝水");
         Check((water.Reminder.Value - DateTime.Now).TotalSeconds > 57, "the clock starts at save");
-        app.Commit(b => b.Find(water.Id).Text = "Drink water");
+        if (!examples) app.Commit(b => b.Find(water.Id).Text = "Drink water");
         app.Tray.Click(true);
         await Task.Delay(1000);
         Check(app.Alert == null && app.Data.Hidden, "no early popup");

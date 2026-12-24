@@ -9,3 +9,4 @@ dist/
 /Votely-*-v2.*
 Windows/**/obj/
 Windows/**/bin/
+Windows/.speech/

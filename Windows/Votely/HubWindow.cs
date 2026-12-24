@@ -16,7 +16,7 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
     private enum Page { All, History, Compose, Settings, Tour }
     private Page page;
     private readonly Session session;
-    private readonly Dictation voice;
+    internal readonly Dictation voice;
     private readonly DispatcherTimer draftDelay = new() { Interval = TimeSpan.FromMilliseconds(650) };
     private readonly DispatcherTimer undoDelay = new() { Interval = TimeSpan.FromSeconds(5) };
     private Note undo;
@@ -38,7 +38,7 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
     public HubWindow(Session app) : base(402, "Votely")
     {
         session = app;
-        voice = new Dictation(Dispatcher, !app.Testing);
+        voice = new Dictation(Dispatcher, !app.Testing, app.File.Folder);
         Topmost = true;
         Closing += (_, e) =>
         {
@@ -104,7 +104,7 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
 
     private bool Leave()
     {
-        voice.Dispose();
+        voice.Cancel();
         return PersistDraft();
     }
 
@@ -378,7 +378,7 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
         if (Recording || Input == null) return;
         bool empty = string.IsNullOrWhiteSpace(Input.Text);
         string original = Input.Text;
-        status.Text = T("正在听，松开快捷键或点停止。","Listening. Release the shortcut or click Stop.");
+        status.Text = T("正在打开麦克风…","Opening microphone…");
         Input.IsReadOnly = true;
         SaveButton.IsEnabled = timeButton.IsEnabled = false;
         micButton.Content = Mark("stop", Accent);
@@ -401,7 +401,7 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
             if (error != null) { status.Text = error; Input.Focus(); Refit(); return; }
             if (autoSave && empty && original != Input.Text && Clock == null &&
                 !Mandarin.NeedsReview(Mandarin.Split(Input.Text, DateTime.Now))) Save();
-        });
+        }, () => status.Text = T("正在听普通话，松开快捷键或点停止。", "Listening in Mandarin. Release the shortcut or click Stop."));
     }
 
     public void EndVoice() => voice.Finish();

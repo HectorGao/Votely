@@ -286,6 +286,7 @@ internal sealed class Board
 internal sealed class Library
 {
     private readonly string path;
+    internal string Folder => Path.GetDirectoryName(path);
     public Library(string folder) { path = Path.Combine(folder, "board.json"); }
     private static DataContractJsonSerializer Codec() => new(typeof(Board),
         new DataContractJsonSerializerSettings { MaxItemsInObjectGraph = 2_000_000 });

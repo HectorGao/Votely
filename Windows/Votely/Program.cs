@@ -12,7 +12,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         bool test = args.Length == 2 && args[0] == "--self-test";
-        string folder = test ? Path.Combine(Path.GetTempPath(), "VotelyTest-" + Guid.NewGuid().ToString("N")) :
+        string folder = test ? Path.Combine(Path.GetTempPath(), "Votely 口述 Test-" + Guid.NewGuid().ToString("N")) :
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Votely");
         using var single = new Mutex(true, test ? null : @"Local\Votely.Windows", out bool owner);
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, test ? null : @"Local\Votely.Windows.Show");
