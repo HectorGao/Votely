@@ -74,9 +74,7 @@ internal static class WindowsChecks
         }
         Check(Rejects(() => ReleaseInfo.Read(envelope)) &&
             Rejects(() => ReleaseInfo.Verify(envelope.Replace("0.9.1", "9.9.9"), key)), "reject unrelated signer and changed metadata");
-        using (File.Open(incoming,FileMode.Open,FileAccess.Read,FileShare.Read | FileShare.Delete))
-        using (File.Open(installed,FileMode.Open,FileAccess.Read,FileShare.Read | FileShare.Delete))
-            WindowsUpdate.Replace(incoming, installed);
+        WindowsUpdate.Replace(incoming, installed);
         Check(update.Matches(installed) && File.ReadAllText(installed + ".previous") == "previous binary",
             "updater keeps the previous version on disk");
         try { Log("Local speech engines: " + string.Join(", ", SpeechRecognitionEngine.InstalledRecognizers().Select(r => r.Culture.Name))); }

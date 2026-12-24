@@ -178,16 +178,29 @@ internal sealed class WindowsUpdate : IDisposable
             using var commit = EventWaitHandle.OpenExisting(@"Local\Votely.Install." + args[2]);
             var staging = target + "." + args[2] + ".new";
             File.Copy(package, staging, false);
-            using var staged = File.Open(staging,FileMode.Open,FileAccess.Read,FileShare.Read | FileShare.Delete);
-            using var original = File.Open(target,FileMode.Open,FileAccess.Read,FileShare.Read | FileShare.Delete);
-            using var from = File.OpenRead(package);
-            if (ReleaseInfo.Hash(staged) != ReleaseInfo.Hash(from)) return 1;
-            ready.Set();
-            if (!commit.WaitOne(12000) || !parent.WaitForExit(20000)) return 1;
             int result = 0;
-            try { Replace(staging,target); }
-            catch (IOException) { result = 1; }
-            catch (UnauthorizedAccessException) { result = 1; }
+            try
+            {
+                // Keep both files read-only through the handshake. ReplaceFile
+                // needs exclusive access once the old process has exited.
+                using (var from = File.OpenRead(package))
+                using (var staged = File.OpenRead(staging))
+                using (File.OpenRead(target))
+                {
+                    if (ReleaseInfo.Hash(staged) != ReleaseInfo.Hash(from)) return 1;
+                    ready.Set();
+                    if (!commit.WaitOne(12000) || !parent.WaitForExit(20000)) return 1;
+                }
+                try { Replace(staging,target); }
+                catch (IOException) { result = 1; }
+                catch (UnauthorizedAccessException) { result = 1; }
+            }
+            finally
+            {
+                try { if (File.Exists(staging)) File.Delete(staging); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
             if (File.Exists(target))
                 Process.Start(new ProcessStartInfo(target) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(target) });
             return result;
