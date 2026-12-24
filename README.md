@@ -14,7 +14,7 @@ In a meeting? Type a date and a task to see the reminder and due date before you
 ![Apple silicon](https://img.shields.io/badge/Apple%20Silicon-arm64-486476)
 ![Windows x64 preview](https://img.shields.io/badge/Windows-x64%20preview-62665F)
 
-**[Mac · DMG](https://github.com/HectorGao/Votely/releases/download/v0.9.0/Votely-0.9.0-macOS-arm64.dmg)** · **[Windows preview · EXE](https://github.com/HectorGao/Votely/releases/download/v0.9.0/Votely-0.9.0-Windows-x64.exe)** · [Gestures](#on-the-desktop) · [Issues](https://github.com/HectorGao/Votely/issues) · [Simplified Chinese](README.zh-CN.md)
+**[Mac · DMG](https://github.com/HectorGao/Votely/releases/download/v0.9.1/Votely-0.9.1-macOS-arm64.dmg)** · **[Windows preview · EXE](https://github.com/HectorGao/Votely/releases/download/v0.9.1/Votely-0.9.1-Windows-x64.exe)** · [Gestures](#on-the-desktop) · [Issues](https://github.com/HectorGao/Votely/issues) · [Simplified Chinese](README.zh-CN.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/guide-split-dark.png">
@@ -29,7 +29,7 @@ In a meeting? Type a date and a task to see the reminder and due date before you
 
 **Mac** · Apple silicon, macOS 26 or later
 
-1. Open the [disk image](https://github.com/HectorGao/Votely/releases/download/v0.9.0/Votely-0.9.0-macOS-arm64.dmg), drag Votely to Applications and open it there. The ZIP on the [release page](https://github.com/HectorGao/Votely/releases/latest) is also used for automatic updates.
+1. Open the [disk image](https://github.com/HectorGao/Votely/releases/download/v0.9.1/Votely-0.9.1-macOS-arm64.dmg), drag Votely to Applications and open it there. The ZIP on the [release page](https://github.com/HectorGao/Votely/releases/latest) is also used for automatic updates.
 2. Choose **English** in the [welcome tour](docs/screenshots/en/guide.png) or open **[Settings](docs/screenshots/en/settings.png) → Language** in the lower-left corner. Votely follows your system language by default. Switching languages keeps your notes, drafts and reminders intact.
 3. Click **Use Example** to try a one-minute [reminder](docs/screenshots/en/reminder.png) without a microphone. The second example creates three notes in a stack. Both examples save real notes. Click **Undo** on the same step to remove them. Replay the tour from **Settings → General → Take a Tour**.
 
@@ -39,7 +39,7 @@ In a meeting? Type a date and a task to see the reminder and due date before you
 
 **[Windows preview](docs/screenshots/en/windows.png)** · Windows 11 x64 with .NET Framework 4.8 or later
 
-Save the [portable EXE](https://github.com/HectorGao/Votely/releases/download/v0.9.0/Votely-0.9.0-Windows-x64.exe) in a folder you can write to and open it. Press **Ctrl+Alt+N** to type, or hold **Ctrl+Alt+V** to speak. The built-in [Mandarin recognizer](Windows/SpeechNotices.txt) runs offline, even on a PC without a Chinese speech pack. The first recording takes a moment to prepare.
+Save the [portable EXE](https://github.com/HectorGao/Votely/releases/download/v0.9.1/Votely-0.9.1-Windows-x64.exe) in a folder you can write to and open it. Press **Ctrl+Alt+N** to type, or hold **Ctrl+Alt+V** to speak. The built-in [Mandarin recognizer](Windows/SpeechNotices.txt) runs offline, even on a PC without a Chinese speech pack. The first recording takes a moment to prepare.
 
 **Alt-click** the tray icon to hide or show all notes. Right-click for [Settings](docs/screenshots/en/windows-settings.png), pinning and the [tour](docs/screenshots/en/windows-tour.png). This preview has no Windows publisher signature. If you use 0.8, quit it and replace the EXE once. From 0.9 onward, updates are built in.
 
@@ -71,7 +71,8 @@ Click the clock on a [note](docs/screenshots/en/paper-clock.png) or in the [edit
 - **Browse a stack.** Scroll to [flip through notes](docs/screenshots/en/stack-turn.gif) or click an exposed title. Click a circle to finish a task. Right-click a note in [Completed](docs/screenshots/en/completed.png) to restore or delete it. After deleting, you have five seconds to undo.
 - **Spread and collect.** Shake the dotted grip to spread a stack. Shake again to restore its order. To collect notes, hold the grip for half a second, then drag it over each note and [pause briefly](docs/screenshots/en/pickup-two.png).
 - **Edit in place.** Double-click the text to edit it. Drag a lower-right corner to resize all notes. Double-click the corner to reset. Hover over an icon for 1.5 seconds to see a hint.
-- **Clear the desktop.** Option-click the Mac menu bar waveform or Alt-click the Windows tray icon to hide or restore all notes. A regular click opens [All Notes](docs/screenshots/en/library.png), where you can toggle **Keep on Top**. You can also [focus on one note](docs/screenshots/en/focus.png).
+- **Keep notes on top.** A filled pin means the note stays above other windows. Click it on a card or in [All Notes](docs/screenshots/en/pins-mixed.png) to unpin just that note. **3/4** means three of four are pinned. Click **Keep on Top** to restore all four. A note taken out of a stack returns to its place when you pin it again.
+- **Clear the desktop.** Option-click the Mac menu bar waveform or Alt-click the Windows tray icon to hide or restore all notes. Click normally to open the [list](docs/screenshots/en/library.png), or click the moon on a card to [focus on one note](docs/screenshots/en/focus.png).
 
 <p align="center"><img src="docs/screenshots/en/shake.gif" width="730" alt="Shake to spread the notes and return them to their original order"></p>
 

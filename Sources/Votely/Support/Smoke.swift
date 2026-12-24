@@ -169,6 +169,12 @@ import UserNotifications
             try check(!app.alwaysOnTop && windows.cards.values.allSatisfy { $0.level == WindowManager.desktop },
                       "menu turns global pinning off")
             try await snap(windows.hub, "pins-off")
+            try await snap(windows.cards[first], "stack-pin-off")
+            try await click(windows.hub, x: 230, top: 73)
+            try check(app.alwaysOnTop && windows.cards.values.allSatisfy { $0.level == .floating },
+                      "menu turns global pins back on for cards already on screen")
+            try await snap(windows.cards[first], "stack-pin-on")
+            try await click(windows.hub, x: 230, top: 73)
             app.toggleFloat(fourth)
             app.alwaysOnTop = true
             app.alwaysOnTop = false
@@ -188,6 +194,7 @@ import UserNotifications
             try check(windows.cards.count == 2 && windows.cards[first]?.level == .floating &&
                       app.board.active.map(\.id) == order && !app.hasPinExceptions,
                       "repinning the page rejoins the original stack and reading order")
+            try await snap(windows.cards[first], "stack-pin-restored")
             app.showList()
             try await Task.sleep(for: .milliseconds(180))
             app.updateService = UpdateService(workspace: app)

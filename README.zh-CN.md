@@ -14,7 +14,7 @@
 ![Apple 芯片](https://img.shields.io/badge/Apple%20Silicon-arm64-486476)
 ![Windows x64 预览版](https://img.shields.io/badge/Windows-x64%20preview-62665F)
 
-**[Mac 版 · DMG](https://github.com/HectorGao/Votely/releases/download/v0.9.0/Votely-0.9.0-macOS-arm64.dmg)** · **[Windows 预览版 · EXE](https://github.com/HectorGao/Votely/releases/download/v0.9.0/Votely-0.9.0-Windows-x64.exe)** · [使用手势](#桌面操作) · [反馈问题](https://github.com/HectorGao/Votely/issues) · [English](README.md)
+**[Mac 版 · DMG](https://github.com/HectorGao/Votely/releases/download/v0.9.1/Votely-0.9.1-macOS-arm64.dmg)** · **[Windows 预览版 · EXE](https://github.com/HectorGao/Votely/releases/download/v0.9.1/Votely-0.9.1-Windows-x64.exe)** · [使用手势](#桌面操作) · [反馈问题](https://github.com/HectorGao/Votely/issues) · [English](README.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/guide-split-dark.png">
@@ -29,7 +29,7 @@
 
 **Mac 版**　搭载 Apple 芯片的 Mac，macOS 26 或更高版本
 
-1. 打开 [DMG 安装盘](https://github.com/HectorGao/Votely/releases/download/v0.9.0/Votely-0.9.0-macOS-arm64.dmg)，把 Votely 拖进「应用程序」，从那里打开。[发布页](https://github.com/HectorGao/Votely/releases/latest)的 ZIP 也供自动更新使用。
+1. 打开 [DMG 安装盘](https://github.com/HectorGao/Votely/releases/download/v0.9.1/Votely-0.9.1-macOS-arm64.dmg)，把 Votely 拖进「应用程序」，从那里打开。[发布页](https://github.com/HectorGao/Votely/releases/latest)的 ZIP 也供自动更新使用。
 2. 在[新手引导](docs/screenshots/guide.png)右上角选择语言，然后说一句话，或点「用示例生成」。前两步会创建真实便签和提醒，可在对应步骤撤销。点麦克风才会请求权限，首次可能需要安装普通话语音资源。
 3. 平时按住 **⌃⌥V** 口述，松开保存。按 **⌃⌥N** 打字。时间含糊或正在续写草稿时，可以先核对。菜单栏的「设置 → 通用」能重看引导。
 
@@ -37,7 +37,7 @@
 
 **[Windows 预览版](docs/screenshots/windows.png)**　Windows 11 x64，.NET Framework 4.8 或更高版本
 
-把[单文件 EXE](https://github.com/HectorGao/Votely/releases/download/v0.9.0/Votely-0.9.0-Windows-x64.exe) 放在可写入的文件夹里直接打开。按 **Ctrl+Alt+N** 打字，按住 **Ctrl+Alt+V** 口述，松开保存。内置[离线普通话识别](Windows/SpeechNotices.txt)，无需安装中文语音包。第一次口述需要一点时间准备。
+把[单文件 EXE](https://github.com/HectorGao/Votely/releases/download/v0.9.1/Votely-0.9.1-Windows-x64.exe) 放在可写入的文件夹里直接打开。按 **Ctrl+Alt+N** 打字，按住 **Ctrl+Alt+V** 口述，松开保存。内置[离线普通话识别](Windows/SpeechNotices.txt)，无需安装中文语音包。第一次口述需要一点时间准备。
 
 按住 **Alt** 点托盘图标可收起或还原便签，右键进入[设置](docs/screenshots/windows-settings.png)、切换置顶或重看新手引导。预览版尚无 Windows 发布者签名。使用 0.8 版的用户请先退出，再手动替换一次 EXE。从 0.9 版起支持自动更新。
 
@@ -69,7 +69,8 @@
 - **翻页与完成**　用滚轮或双指[翻动一叠便签](docs/screenshots/stack-turn.gif)，也能点露出的标题。点圆圈完成。在「已完成」里右键点一条记录，可以恢复或删除。误删后五秒内点「撤销」，便签会回到「已完成」。
 - **摇散与叠放**　按住便签顶部点阵快速左右摇动，再摇一次按原序叠回。想自己排序，长按约半秒，拖到其他便签上稍停，[逐张收拢](docs/screenshots/collect.gif)。
 - **原地编辑**　双击正文改字。拖右下角调整所有便签的大小，双击恢复。鼠标悬停在图标上约 1.5 秒可查看操作提示。
-- **让出桌面**　按住 **⌥** 点 Mac 菜单栏声纹图标，或按住 **Alt** 点 Windows 托盘图标，收起或还原全部便签。普通点按打开列表，可切换「全部置顶」。点便签上的月亮，只看[专注中的一张](docs/screenshots/focus.png)。
+- **单张置顶**　实心图钉表示便签已置顶。在卡片或[全部便签](docs/screenshots/pins-mixed.png)里点一下图钉，只取消这一张。**3/4** 表示四张中有三张置顶。点「全部置顶」恢复全部，单独移出的便签也会回到原叠。
+- **让出桌面**　按住 **⌥** 点 Mac 菜单栏声纹图标，或按住 **Alt** 点 Windows 托盘图标，收起或还原全部便签。普通点按打开[列表](docs/screenshots/library.png)。点便签上的月亮，只看[专注中的一张](docs/screenshots/focus.png)。
 
 <p align="center"><img src="docs/screenshots/shake.gif" width="730" alt="按住一叠便签摇散，再按原顺序叠回"></p>
 
