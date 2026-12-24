@@ -151,6 +151,39 @@ internal static class CoreChecks
         invalid.Items.Add(invalid.Find(id));
         try { disk.Write(invalid); throw new Exception("invalid file accepted"); }
         catch (InvalidDataException) { Check(disk.Read().Items.Count == data.Items.Count, "reject duplicate IDs before replacing files"); }
+        var pins = new Board();
+        pins.Add(new[] { new Note { Text = "A" }, new Note { Text = "B" }, new Note { Text = "C" } }, 12, 56);
+        var pages = pins.Active.Select(n => n.Id).ToArray();
+        var home = pins.Find(pages[0]).Group;
+        pins.Hidden = true;
+        pins.Focus = pages[2];
+        Check(pins.Active.All(n => n.IsOnTop(pins.OnTop) && !n.HasOwnLevel), "all pages inherit the default level");
+        pins.TogglePin(pages[1]);
+        Check(pins.PinExceptions == 1 && pins.Hidden && pins.Focus == pages[2] && pins.Stack(home).Length == 2 &&
+              !pins.Find(pages[1]).IsOnTop(pins.OnTop), "a single exception never reveals a hidden or focused sibling");
+        var pinDisk = new Library(Path.Combine(folder, "pin-restore"));
+        pinDisk.Write(pins);
+        pins = pinDisk.Read();
+        Check(pins.OnTop && pins.PinExceptions == 1 && pins.Find(pages[1]).HomeGroup == home &&
+              !pins.Find(pages[1]).IsOnTop(pins.OnTop), "a desktop exception survives a relaunch");
+        pins.Move(home, 350, 120);
+        pins.SetAllPinned(true);
+        Check(pins.PinExceptions == 0 && pins.Stack(home).Select(n => n.Id).SequenceEqual(pages) &&
+              pins.Active.All(n => n.X == 350 && n.Y == 120 && n.IsOnTop(pins.OnTop)), "restore all follows the moved stack without reordering");
+        pins.SetAllPinned(false);
+        pins.TogglePin(pages[1]);
+        pins.SetAllPinned(true);
+        pins.SetAllPinned(false);
+        Check(pins.Find(pages[1]).Pinned && pins.Active.Count(n => n.IsOnTop(pins.OnTop)) == 1, "global toggle preserves manual pin");
+        pins.SetAllPinned(true);
+        pins.TogglePin(pages[1]);
+        Check(!pins.Find(pages[1]).Pinned && pins.PinExceptions == 1 && pins.Active.Count(n => n.IsOnTop(pins.OnTop)) == 2,
+              "unpinning a previously manual note needs just one click");
+        pins.TogglePin(pages[0]);
+        pins.TogglePin(pages[2]);
+        pins.SetAllPinned(false);
+        Check(pins.PinExceptions == 0 && pins.Stack(home).Select(n => n.Id).SequenceEqual(pages) &&
+              pins.Active.All(n => !n.IsOnTop(pins.OnTop)), "restore all slots after unpinning every page in turn");
         log("PASS " + count + " portable checks");
     }
 }

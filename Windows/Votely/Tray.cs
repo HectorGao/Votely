@@ -82,7 +82,8 @@ internal sealed class Tray : IDisposable
             Add(T("已收起","Archived"), session.Hub.ArchiveList);
         menu.Items.Add(new Forms.ToolStripSeparator());
         Add(hidden ? T("显示便签","Show notes") : T("收起便签","Hide notes"), session.ToggleDesktop);
-        Add(session.Data.OnTop ? T("关闭全部置顶", "Turn off always on top") : T("全部置顶", "Keep all on top"), session.ToggleTop);
+        Add(session.Data.OnTop && session.Data.PinExceptions > 0 ? T("恢复全部置顶", "Pin all notes again") :
+            session.Data.OnTop ? T("关闭全部置顶", "Turn off always on top") : T("全部置顶", "Keep all on top"), session.ToggleTop);
         if (session.Data.Focus != null) Add(T("退出专注", "Exit focus"), () => session.Focus(null));
         Add(T("新手引导","Quick tour"), session.Hub.Welcome);
         Add(T("设置","Settings"), () => session.Hub.Settings());

@@ -221,3 +221,47 @@ private let points = [CGPoint(x: 450, y: 800), CGPoint(x: 825, y: 800),
     #expect(pages.allSatisfy { $0.position == points[2] && $0.schedule == before.note($0.id)?.schedule })
     #expect(restored.note(ids[4]) == before.note(ids[4]))
 }
+
+@Test func globalPinWithSinglePageExceptions() throws {
+    var (board, ids) = makeStack()
+    let original = board
+    let order = board.active.map(\.id)
+    #expect(board.active.allSatisfy { $0.isOnTop(allPinned: true) && !$0.isOnTop(allPinned: false) })
+    board.toggleFloat(ids[1], separatePosition: points[1], allPinned: true)
+    let page = try #require(board.note(ids[1]))
+    #expect(page.hasOwnLevel && !page.isOnTop(allPinned: true) && page.position == points[1])
+    #expect(board.active.filter { $0.isOnTop(allPinned: true) }.count == 4)
+    #expect(board.visible.count == 3 && board.pinExceptions == 1)
+    #expect(board.active.map(\.id) == order)
+    let reopened = try JSONDecoder().decode(Board.self, from: JSONEncoder().encode(board))
+    #expect(reopened == board)
+    board.join(ids[1], onto: ids[4])
+    #expect(board == reopened)
+    board.toggleFloat(ids[1], separatePosition: .zero, allPinned: true)
+    #expect(board == original)
+    board.toggleFloat(ids[1], separatePosition: points[1], allPinned: true)
+    board.toggleFloat(ids[3], separatePosition: points[2], allPinned: true)
+    board.move(ids[0], to: points[3])
+    board.clearPinExceptions()
+    #expect(board.pinExceptions == 0 && board.visible.count == 2)
+    #expect(board.active.map(\.id) == order)
+    #expect(board.active.filter { $0.id != ids[4] }.allSatisfy { $0.position == points[3] })
+}
+
+@Test func manualPinCanBeTurnedOffUnderGlobalPin() throws {
+    var (board, ids) = makeStack()
+    board.toggleFloat(ids[0], separatePosition: points[1])
+    let legacy = try JSONEncoder().encode(board)
+    #expect(!String(decoding: legacy, as: UTF8.self).contains("desktopOnly"))
+    board = try JSONDecoder().decode(Board.self, from: legacy)
+    #expect(board.note(ids[0])?.isOnTop(allPinned: false) == true)
+    board.toggleFloat(ids[1], separatePosition: points[2], allPinned: true)
+    board.clearPinExceptions()
+    #expect(board.note(ids[0])?.isOnTop(allPinned: false) == true)
+    board.toggleFloat(ids[0], separatePosition: .zero, allPinned: true)
+    let page = try #require(board.note(ids[0]))
+    #expect(!page.isOnTop(allPinned: true) && !page.isOnTop(allPinned: false) && page.position == points[1])
+    board.clearPinExceptions()
+    #expect(board.visible.count == 2)
+    #expect(board.active.allSatisfy { !$0.isOnTop(allPinned: false) })
+}

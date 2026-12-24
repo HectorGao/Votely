@@ -89,7 +89,14 @@ public struct Note: Codable, Identifiable, Equatable, Sendable {
     public var choices: [TimeChoice] = []
     public var pendingReason: String?
     public var position: CGPoint
+    // isFloating is the manual pin saved by earlier versions. A desktop
+    // exception only applies while the global pin is on.
     public var isFloating = false
+    var desktopOnly: Bool?
+    public var hasOwnLevel: Bool { isFloating || desktopOnly == true }
+    public func isOnTop(allPinned: Bool) -> Bool {
+        isFloating || (allPinned && desktopOnly != true)
+    }
     public var group: UUID?
     public var stackOrder: Int?
     /// A loose sheet remembers its former stack until deliberately regrouped.
@@ -107,7 +114,7 @@ public struct Note: Codable, Identifiable, Equatable, Sendable {
     /// In 0.1 the same timestamp backed “完成” on a task and “收起” on an idea.
     public var isCompleted: Bool { !active && (closedAs.map { $0 == .completed } ?? isTask) }
     public var title: String { String(text.prefix { !$0.isNewline }) }
-    public var groupKey: UUID { isFloating ? id : (group ?? id) }
+    public var groupKey: UUID { hasOwnLevel ? id : (group ?? id) }
     public func needsPrompt(at now: Date) -> Bool {
         guard active, let fire = schedule.reminder, fire <= now else { return false }
         return acknowledgedReminder != fire

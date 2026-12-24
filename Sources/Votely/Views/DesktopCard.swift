@@ -136,7 +136,7 @@ struct DesktopCard: View {
     @ViewBuilder private var paperMenu: some View {
         Button(L("编辑便签")) { workspace.editInPlace(note.id) }
         Button(L("设置时间…")) { editTime() }
-        Button(note.isFloating ? L("取消单张置顶") : L("单独置顶这一张")) { workspace.toggleFloat(note.id) }
+        Button(workspace.isOnTop(note) ? L("取消单张置顶") : L("单独置顶这一张")) { workspace.toggleFloat(note.id) }
         Button(focused ? L("退出专注") : L("只看这一张")) { workspace.setFocus(focused ? nil : note.id) }
         stackCommands
         Divider()
@@ -210,7 +210,7 @@ struct DesktopCard: View {
     }
 
     private var dragHint: String {
-        if focused || note.isFloating { return L("拖动便签") }
+        if focused || note.hasOwnLevel { return L("拖动便签") }
         if hasStack { return L("快速摇动可散开，长按后拖动可继续叠放") }
         if loose { return L("长按后拖动可逐张叠放，快速摇动可按原序叠回") }
         return L("长按后拖到其他便签上，停一下可继续带走下一张")
@@ -264,8 +264,7 @@ struct DesktopCard: View {
                      selected: focused) { workspace.setFocus(focused ? nil : note.id) }
                 Tool(symbol: "pencil", title: L("编辑便签")) { workspace.editInPlace(note.id) }
                 Tool(symbol: "clock", title: L("设置时间")) { editTime() }
-                Tool(symbol: note.isFloating ? "pin.fill" : "pin", title: note.isFloating ? L("取消单张置顶") : L("单独置顶这一张"),
-                     selected: note.isFloating) { workspace.toggleFloat(note.id) }
+                NotePin(workspace: workspace, item: note)
             }
         }.padding(.trailing, -4)
             .opacity(inHand || (drop && workspace.draggingID == note.id) ? 0 : 1)
@@ -275,7 +274,7 @@ struct DesktopCard: View {
         if focused {
             Button(L("退出专注")) { workspace.setFocus(nil) }
                 .buttonStyle(KeyStyle(compact: true))
-        } else if !note.isFloating {
+        } else if !note.hasOwnLevel {
             Menu {
                 if hasStack {
                     ForEach([note] + others) { item in
@@ -304,7 +303,7 @@ struct DesktopCard: View {
                 .opacity(0.63)
                 .hoverHelp(hasStack ? L("滚动翻页，点开查看这一叠的全部标题") : L("选择便签叠放"))
         } else {
-            Text(L("已置顶")).font(.system(size: 12)).foregroundStyle(Ink.muted)
+            Text(workspace.isOnTop(note) ? L("已置顶") : L("仅在桌面")).font(.system(size: 12)).foregroundStyle(Ink.muted)
         }
     }
 
@@ -319,11 +318,11 @@ struct DesktopCard: View {
         }
         if hasStack { Button(L("散开这一叠")) { workspace.spread(note.id) } }
         if loose && !focused { Button(L("按原序叠回")) { workspace.gather(note.id) } }
-        if note.group != nil && (hasStack || note.isFloating) {
+        if note.group != nil && (hasStack || note.hasOwnLevel) {
             Button(L("移出这一叠")) { workspace.detach(note.id) }
         }
-        if !note.isFloating && !focused {
-            let targets = workspace.board.visible.filter { !$0.isFloating && $0.groupKey != note.groupKey }
+        if !note.hasOwnLevel && !focused {
+            let targets = workspace.board.visible.filter { !$0.hasOwnLevel && $0.groupKey != note.groupKey }
             if !targets.isEmpty {
                 Menu(hasStack ? L("整叠合并到") : L("叠放到")) {
                     ForEach(targets) { other in

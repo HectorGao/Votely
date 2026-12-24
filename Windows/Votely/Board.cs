@@ -25,7 +25,10 @@ internal sealed class Note
     [DataMember] public Guid? Spread;
     [DataMember] public int OriginalOrder;
     [DataMember] public double X, Y;
-    [DataMember] public bool Pinned;
+    [DataMember] public bool Pinned; // Manual pin in older boards too.
+    [DataMember(EmitDefaultValue = false)] public bool DesktopOnly;
+    public bool HasOwnLevel => Pinned || DesktopOnly;
+    public bool IsOnTop(bool allPinned) => Pinned || (allPinned && !DesktopOnly);
     [DataMember] public Guid? HomeGroup;
     [DataMember] public int? DemoSlot;
     [DataMember] public string BodyDraft;
@@ -64,7 +67,7 @@ internal sealed class Note
     }
 
     public bool Unchanged(Note original) => Active && Text == original.Text && Group == original.Group &&
-        Marked == original.Marked && X == original.X && Y == original.Y && Pinned == original.Pinned &&
+        Marked == original.Marked && X == original.X && Y == original.Y && Pinned == original.Pinned && DesktopOnly == original.DesktopOnly &&
         Reminder == original.Reminder && Repeat == original.Repeat && Deadline == original.Deadline &&
         AllDay == original.AllDay && BodyDraft == null && TimeDraft == null;
 
@@ -217,30 +220,47 @@ internal sealed class Board
         Add(titles.Select((title, index) => new Note { Text = title, DemoSlot = index, Example = true }), x, y);
     }
 
+    public int PinExceptions => Active.Count(n => n.DesktopOnly);
+
+    public void SetAllPinned(bool enabled)
+    {
+        foreach (var item in Items.Where(note => note.DesktopOnly))
+        {
+            item.DesktopOnly = false;
+            ReturnToStack(item);
+        }
+        OnTop = enabled;
+    }
+
     public void TogglePin(Guid id)
     {
         var n = Find(id);
         if (n?.Active != true) return;
-        if (n.Pinned)
+        bool pin = !n.IsOnTop(OnTop);
+        n.Pinned = pin && !OnTop;
+        n.DesktopOnly = !pin && OnTop;
+        if (!n.HasOwnLevel) { ReturnToStack(n); return; }
+
+        // One native window per stack. Only the selected page gets a
+        // separate window, keeping its slot in the stack it came from.
+        n.Spread = null;
+        if (n.HomeGroup.HasValue) return;
+        bool shared = Stack(n.Group).Length > 1;
+        if (shared || Items.Any(item => item.Id != id && (item.Group == n.Group || item.HomeGroup == n.Group)))
         {
-            n.Pinned = false;
-            if (n.HomeGroup.HasValue) n.Group = n.HomeGroup.Value;
-            n.HomeGroup = null;
-            var sibling = Stack(n.Group).FirstOrDefault(p => p.Id != id);
-            if (sibling != null) { n.X = sibling.X; n.Y = sibling.Y; }
+            n.HomeGroup = n.Group;
+            n.Group = Guid.NewGuid();
+            if (shared) { n.X -= 36; n.Y += 40; }
         }
-        else
-        {
-            n.Pinned = true;
-            n.Spread = null;
-            if (Stack(n.Group).Length > 1)
-            {
-                n.HomeGroup = n.Group;
-                n.Group = Guid.NewGuid();
-                n.X -= 36; n.Y += 40;
-            }
-        }
-        Reveal(id);
+    }
+
+    private void ReturnToStack(Note n)
+    {
+        if (!n.HomeGroup.HasValue) return;
+        n.Group = n.HomeGroup.Value;
+        n.HomeGroup = null;
+        var sibling = Stack(n.Group).FirstOrDefault(p => p.Id != n.Id);
+        if (sibling != null) { n.X = sibling.X; n.Y = sibling.Y; }
     }
 
     public void Detach(Guid id)
@@ -303,7 +323,7 @@ internal sealed class Board
             var expected = note.Copy();
             expected.Advance(note.Completed.Value);
             if (next?.Active == true && next.Text == note.Text && next.Group == note.Group &&
-                next.X == note.X && next.Y == note.Y && next.Pinned == note.Pinned && next.Marked == note.Marked &&
+                next.X == note.X && next.Y == note.Y && next.Pinned == note.Pinned && next.DesktopOnly == note.DesktopOnly && next.Marked == note.Marked &&
                 next.Reminder == expected.Reminder && next.Deadline == expected.Deadline && next.Repeat == expected.Repeat &&
                 next.AllDay == expected.AllDay && !next.Acknowledged && next.BodyDraft == null && next.TimeDraft == null)
             {
@@ -411,8 +431,9 @@ internal sealed class Board
     public void Collect(Guid group, IEnumerable<Guid> others, double x, double y)
     {
         int order = 0;
-        if (Stack(group).Any(n => n.Pinned)) return;
-        foreach (var note in new[] { group }.Concat(others).Distinct().SelectMany(Stack).Where(n => !n.Pinned).ToArray())
+        var pages = new[] { group }.Concat(others).Distinct().SelectMany(Stack).ToArray();
+        if (pages.Any(n => n.HasOwnLevel)) return;
+        foreach (var note in pages)
         {
             note.Group = group; note.Order = note.Slot = order++; note.X = x; note.Y = y; note.Spread = null;
         }
@@ -433,7 +454,7 @@ internal sealed class Board
     public void SpreadOrGather(Guid id, double x, double y, double width, double height)
     {
         var origin = Find(id);
-        if (origin?.Active != true || origin.Pinned) return;
+        if (origin?.Active != true || origin.HasOwnLevel) return;
         var stack = Stack(origin.Group);
         if (stack.Length == 1 && origin.Spread.HasValue)
         {

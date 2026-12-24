@@ -96,6 +96,7 @@ internal sealed class SheetWindow : SurfaceWindow
     internal TextBlock PageLabel { get; private set; }
     internal TextBox BodyInput { get; private set; }
     internal Button KeepText { get; private set; }
+    internal Button PinButton { get; private set; }
     internal WhenEditor Clock { get; private set; }
 
     public SheetWindow(Session app, Guid key) : base(344, "Votely")
@@ -147,22 +148,24 @@ internal sealed class SheetWindow : SurfaceWindow
         ticks.Clear();
         Note n = notes[0];
         var grip = Hint(Pad(Mark("grip", Muted, 18), 0, 5, Brushes.Transparent),
-            T("拖动便签，长按后拖动叠放，快速来回摇动可拆叠", "Drag to move. Hold and drag to collect. Shake to spread."));
+            n.HasOwnLevel ? T("拖动便签","Drag to move") : T("拖动便签，长按后拖动叠放，快速来回摇动可拆叠", "Drag to move. Hold and drag to collect. Shake to spread."));
         grip.Cursor = Cursors.SizeAll;
         DragHandle(grip);
         var menu = StackMenu();
         var layers = Icon("layers", T("查看便签叠放", "Stack options"), () => menu.IsOpen = true);
         menu.PlacementTarget = layers;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        PinButton = PinIcon(n.IsOnTop(session.Data.OnTop), () => session.TogglePin(n.Id));
         var actions = H(Icon("moon", session.Data.Focus == null ? T("只看这一张", "Focus on this note") :
                 T("退出专注","Exit focus"), () => session.Focus(session.Data.Focus == null ? n.Id : (Guid?)null), session.Data.Focus != null),
             Icon("edit", T("编辑正文","Edit note"), () => Edit(n.Id, false)),
             Icon("clock", T("设置时间","Set time"), () => Edit(n.Id, true)),
-            Icon("pin", n.Pinned ? T("取消单张置顶","Unpin note") : T("单独置顶","Keep this note on top"),
-                () => session.Commit(b => b.TogglePin(n.Id)), n.Pinned));
+            PinButton);
         int page = 1 + notes.Count(other => other.Slot < n.Slot);
         PageLabel = Text(notes.Length > 1 ? page + " / " + notes.Length : "", 11.5, Muted);
-        var heading = Row(grip, actions, H(layers, notes.Length > 1 ? PageLabel : Text(T("桌面便签","Desktop note"),12,Muted,true)));
+        string levelText = n.HasOwnLevel ? (n.IsOnTop(session.Data.OnTop) ? T("已置顶", "Pinned") :
+            T("仅在桌面", "Desktop only")) : T("桌面便签","Desktop note");
+        var heading = Row(grip, actions, H(layers, notes.Length > 1 ? PageLabel : Text(levelText,12,Muted,true)));
         int lineBreak = n.Text.IndexOf('\n');
         var title = Text(n.Title, 18, Ink, true);
         title.LineHeight = 25;
@@ -303,9 +306,10 @@ internal sealed class SheetWindow : SurfaceWindow
         menu.Items.Add(new Separator());
         Add(T("复制文字", "Copy text"), () => UI.Copy(front.Text));
         if (front.Original != null) Add(T("复制最初的原话","Copy original words"), () => UI.Copy(front.Original));
+        Add(PinAction(front.IsOnTop(session.Data.OnTop)), () => session.TogglePin(front.Id));
         Add(T("收起这张便签", "Archive this note"), () => session.Archive(front.Id));
         if (notes.Length > 1) Add(T("从叠放中取出","Take out of stack"), () => session.Commit(b => b.Detach(front.Id)));
-        var otherGroups = session.Data.Active.Where(n => !n.Pinned && !front.Pinned)
+        var otherGroups = session.Data.Active.Where(n => !n.HasOwnLevel && !front.HasOwnLevel)
             .GroupBy(n => n.Group).Where(g => g.Key != group).ToArray();
         if (otherGroups.Length > 0)
         {
@@ -541,14 +545,14 @@ internal sealed class SheetWindow : SurfaceWindow
     private void CheckHold(object source, EventArgs e)
     {
         if (!dragging) return;
-        if (!pickup && elapsed.ElapsedMilliseconds >= 500 && (cursor - start).Length < 7 && !session.Data.Focus.HasValue)
+        if (!pickup && !notes[0].HasOwnLevel && elapsed.ElapsedMilliseconds >= 500 && (cursor - start).Length < 7 && !session.Data.Focus.HasValue)
         {
             pickup = true;
             handle.Background = Surface;
             footer.Text = T("拖到另一张上稍停", "Pause over a note");
         }
         if (!pickup || shake) return;
-        var over = session.Sheets.Values.FirstOrDefault(s => s != this && s.IsVisible && !s.Editing &&
+        var over = session.Sheets.Values.FirstOrDefault(s => s != this && s.IsVisible && !s.Editing && !s.notes[0].HasOwnLevel &&
             !picked.Contains(s.group) && new Rect(s.Left + 12, s.Top + 12, s.ActualWidth - 24, s.ActualHeight - 24).Contains(cursor));
         if (candidate != over?.group)
         {

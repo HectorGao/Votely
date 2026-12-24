@@ -63,6 +63,8 @@
 "滚动翻页，点开查看这一叠的全部标题" = "Scroll to flip or click to see every title in this stack";
 "选择便签叠放" = "Choose a note to stack with";
 "已置顶" = "Pinned";
+"仅在桌面" = "Desktop only";
+"恢复全部置顶" = "Pin all notes again";
 "收起全部示例" = "Archive All Samples";
 "散开这一叠" = "Spread Stack";
 "按原序叠回" = "Restack";
@@ -239,7 +241,7 @@
 "拖动任意便签右下角可一起调节，双击恢复 100%。" = "Drag any lower-right corner to resize. Double-click to reset.";
 "收起到菜单栏后，提醒和快捷键仍然有效。" = "Hidden notes still send reminders. Shortcuts stay on.";
 "在所有窗口上方显示" = "Keep all notes on top";
-"关闭后，只有单独点过图钉的便签会置顶。" = "When off, only pinned notes stay above other windows.";
+"开启后可逐张取消置顶。关闭后保留原有的单张置顶。" = "Unpin individual notes while this is on. Turning it off keeps earlier manual pins.";
 "本地数据" = "Local data";
 "便签和草稿保存在此 Mac，不保存录音。" = "Notes stay on this Mac. Audio isn’t saved.";
 "在 Finder 中查看" = "Show in Finder";

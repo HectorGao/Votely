@@ -141,9 +141,26 @@ import UserNotifications
             app.showList()
             try await snap(windows.hub, "controls")
             let before = app.board
+            // Use the row's pin rather than its title, including while hidden.
+            windows.peek(fourth)
+            try await click(windows.hub, x: 327, top: 158)
+            let mixed = try app.file.read()
+            try check(app.hasPinExceptions && mixed.pinExceptions == 1 && windows.hub.isVisible &&
+                      another.level == WindowManager.desktop && card.level == .floating,
+                      "overview unpins one card immediately, including during a temporary reveal")
+            try await snap(windows.hub, "pins-mixed")
+            try await snap(another, "unpin-one")
+            try await click(windows.hub, x: 230, top: 73)
+            try check(app.alwaysOnTop && app.board == before && another.level == .floating,
+                      "a mixed global button restores all pinned notes")
             try await click(windows.hub, x: 78, top: 73)
             try check(app.desktopHidden && windows.cards.isEmpty && app.board == before, "menu bar hides without archiving")
             try await snap(windows.hub, "hidden")
+            try await click(windows.hub, x: 327, top: 158)
+            try check(app.hasPinExceptions && app.desktopHidden && windows.cards.isEmpty,
+                      "a hidden desktop stays hidden when toggling a row")
+            try await click(windows.hub, x: 327, top: 158)
+            try check(app.board == before && windows.hub.isVisible, "the same overview pin returns to default")
             try await click(windows.hub, x: 78, top: 73)
             try await Task.sleep(for: .milliseconds(220))
             try check(!app.desktopHidden && windows.cards.count == 2 && windows.cards.values.allSatisfy { $0.alphaValue == 1 } &&
@@ -151,12 +168,28 @@ import UserNotifications
             try await click(windows.hub, x: 230, top: 73)
             try check(!app.alwaysOnTop && windows.cards.values.allSatisfy { $0.level == WindowManager.desktop },
                       "menu turns global pinning off")
+            try await snap(windows.hub, "pins-off")
             app.toggleFloat(fourth)
             app.alwaysOnTop = true
             app.alwaysOnTop = false
             try check(windows.cards[fourth]?.level == .floating && windows.cards[first]?.level == WindowManager.desktop,
                       "manual pin remains independent of global setting")
             app.alwaysOnTop = true
+            windows.closeHub()
+            guard let pinned = windows.cards[first] else { throw Failure(description: "missing pinned card") }
+            let order = app.board.active.map(\.id)
+            try await click(pinned, x: 320, top: 26)
+            try check(app.hasPinExceptions && windows.cards.count == 3 &&
+                      windows.cards[first]?.level == WindowManager.desktop &&
+                      windows.cards[second]?.level == .floating && windows.cards[fourth]?.level == .floating,
+                      "desktop pin removes only the first page from the global level")
+            try await snap(windows.cards[first], "unpin-stack")
+            try await click(pinned, x: 320, top: 26)
+            try check(windows.cards.count == 2 && windows.cards[first]?.level == .floating &&
+                      app.board.active.map(\.id) == order && !app.hasPinExceptions,
+                      "repinning the page rejoins the original stack and reading order")
+            app.showList()
+            try await Task.sleep(for: .milliseconds(180))
             app.updateService = UpdateService(workspace: app)
             try await click(windows.hub, x: 350, top: 73)
             try check(windows.settingsWindow?.isVisible == true && !windows.hub.isVisible, "menu opens a dedicated settings window")

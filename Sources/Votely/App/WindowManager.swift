@@ -234,7 +234,7 @@ final class WindowManager {
 
     private func level(for item: Note) -> NSWindow.Level {
         if showingUpdater { return Self.desktop }
-        return workspace.alwaysOnTop || item.isFloating || workspace.inlineEditor?.draft.target == item.id ||
+        return workspace.isOnTop(item) || workspace.inlineEditor?.draft.target == item.id ||
             item.id == previewID ? .floating : Self.desktop
     }
 
@@ -246,6 +246,9 @@ final class WindowManager {
             panel.level = level(for: item)
             if panel.level == .floating { panel.orderFrontRegardless() }
         }
+        if hub.isVisible { hub.orderFrontRegardless() }
+        if settingsWindow?.isKeyWindow == true { settingsWindow?.orderFrontRegardless() }
+        if reminderPanel.isVisible { reminderPanel.orderFrontRegardless() }
     }
 
     // Only the little paper copies travel. The real panels keep their desktop
@@ -478,8 +481,8 @@ final class WindowManager {
     func armPickup(_ id: UUID, at point: CGPoint) -> Bool {
         guard workspace.draggingID == nil, workspace.focusID == nil, workspace.inlineEditor == nil,
               workspace.paperSize.resizingID == nil, !workspace.desktopHidden,
-              workspace.board.note(id)?.isFloating == false, let panel = cards[id], panel.isVisible,
-              workspace.board.visible.contains(where: { $0.id != id && !$0.isFloating && cards[$0.id] != nil })
+              workspace.board.note(id)?.hasOwnLevel == false, let panel = cards[id], panel.isVisible,
+              workspace.board.visible.contains(where: { $0.id != id && !$0.hasOwnLevel && cards[$0.id] != nil })
         else { return false }
         beginDrag(id)
         workspace.pickup = PaperPickup(source: id, start: point, home: panel.frame)
@@ -496,9 +499,9 @@ final class WindowManager {
     }
 
     private func dropTarget(_ id: UUID, location: CGPoint) -> UUID? {
-        guard workspace.board.note(id)?.isFloating == false, workspace.focusID == nil else { return nil }
+        guard workspace.board.note(id)?.hasOwnLevel == false, workspace.focusID == nil else { return nil }
         let eligible = workspace.board.visible.filter { note in
-            note.id != id && !note.isFloating && workspace.pickup?.collected.contains(note.id) != true &&
+            note.id != id && !note.hasOwnLevel && workspace.pickup?.collected.contains(note.id) != true &&
                 workspace.inlineEditor?.draft.target != note.id &&
                 cards[note.id]?.frame.insetBy(dx: 18, dy: 12).contains(location) == true
         }

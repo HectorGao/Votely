@@ -109,6 +109,12 @@ import VotelyCore
         app.setFocus(nil)
         app.showList()
         try await snap(windows.hub, "library", 300)
+        app.toggleFloat(day)
+        try check(app.board.pinExceptions == 1 && windows.cards[day]?.level == WindowManager.desktop,
+                  "one exception has a desktop window")
+        try await snap(windows.hub, "pins-mixed", 300)
+        app.toggleAllPins()
+        try check(!app.hasPinExceptions && windows.cards[week]?.level == .floating, "restore pins from overview")
         app.updateService = UpdateService(workspace: app)
         try await click(windows.hub, 350, 73, 1)
         guard let settings = windows.settingsWindow, settings.isVisible else {

@@ -139,7 +139,7 @@ struct SettingsView: View {
         Rule()
         SettingSwitch(title: L("显示桌面便签"), detail: L("收起到菜单栏后，提醒和快捷键仍然有效。"), value:
             Binding(get: { !workspace.desktopHidden }, set: { workspace.setDesktopHidden(!$0) }))
-        SettingSwitch(title: L("在所有窗口上方显示"), detail: L("关闭后，只有单独点过图钉的便签会置顶。"),
+        SettingSwitch(title: L("在所有窗口上方显示"), detail: L("开启后可逐张取消置顶。关闭后保留原有的单张置顶。"),
                       value: $workspace.alwaysOnTop)
         Rule()
         HStack {

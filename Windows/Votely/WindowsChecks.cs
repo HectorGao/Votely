@@ -286,10 +286,54 @@ internal static class WindowsChecks
         var revised = app.Data.Active.ToArray();
         Check(revised.Length == 3 && revised[0].Reminder.HasValue && revised[1].Text == "买燕麦奶" &&
               !revised[1].Reminder.HasValue && app.Data.DraftParts == null, "editing row two preserves the reminder on row one");
-        app.Commit(b => b.TogglePin(revised[1].Id));
-        Check(app.Sheets.Count == 2 && app.Data.Find(revised[1].Id).Pinned, "pinning one card leaves its siblings together");
-        app.Commit(b => b.TogglePin(revised[1].Id));
-        Check(app.Sheets.Count == 1 && app.Data.Find(revised[1].Id).Group == revised[0].Group, "unpinning returns to the original stack");
+        var chosenId = revised[1].Id;
+        var originGroup = revised[0].Group;
+        var baseIds = app.Data.Stack(originGroup).Select(n => n.Id).ToArray();
+        bool ShowsPin(Button button, bool state) =>
+            System.Windows.Automation.AutomationProperties.GetName(button) == UI.PinAction(state);
+        hub.Open();
+        Check(app.Data.OnTop && app.Sheets[originGroup].Topmost && ShowsPin(app.Sheets[originGroup].PinButton, true) &&
+              hub.NotePins.Count == 3 && hub.NotePins.Values.All(button => ShowsPin(button, true)), "global pin is shown on cards and in the overview");
+        Press(hub.NotePins[chosenId]);
+        var separate = app.Sheets[app.Data.Find(chosenId).Group];
+        Check(app.Sheets.Count == 2 && !separate.Topmost && app.Sheets[originGroup].Topmost &&
+              app.File.Read().PinExceptions == 1 && app.Data.OnTop && hub.IsVisible &&
+              ShowsPin(separate.PinButton, false) && ShowsPin(hub.NotePins[chosenId], false), "unpin just one page via the overview");
+        await Snap(hub, "pins-mixed");
+        await Snap(separate, "pin-off");
+        Press(hub.AllPins);
+        Check(app.Sheets.Count == 1 && app.Data.OnTop && app.Data.PinExceptions == 0 &&
+              app.Data.Stack(originGroup).Select(n => n.Id).SequenceEqual(baseIds) &&
+              hub.NotePins.Values.All(button => ShowsPin(button, true)), "mixed pin control restores every note in order");
+        Press(hub.AllPins);
+        Check(!app.Data.OnTop && !app.Sheets[originGroup].Topmost && ShowsPin(app.Sheets[originGroup].PinButton, false),
+              "turning all off updates the desktop button");
+        Press(hub.NotePins[chosenId]);
+        Check(app.Sheets.Count == 2 && app.Data.Find(chosenId).Pinned && app.Sheets.Values.Count(s => s.Topmost) == 1,
+              "pinning one card leaves its siblings together");
+        Press(hub.AllPins);
+        Check(app.Sheets.Values.All(s => s.Topmost) && hub.NotePins.Values.All(button => ShowsPin(button, true)),
+              "global pin lights all individual controls");
+        Press(app.Sheets[app.Data.Find(chosenId).Group].PinButton);
+        Check(!app.Data.Find(chosenId).Pinned && !app.Sheets[app.Data.Find(chosenId).Group].Topmost &&
+              ShowsPin(hub.NotePins[chosenId], false), "one desktop click unpins even a previously pinned note");
+        Press(hub.NotePins[chosenId]);
+        Check(app.Sheets.Count == 1 && app.Data.Find(chosenId).Group == originGroup, "pinning again returns to the original stack");
+        Press(app.Sheets[originGroup].PinButton);
+        Check(app.Sheets.Count == 2 && !app.Sheets[app.Data.Find(baseIds[0]).Group].Topmost &&
+              app.Sheets[originGroup].Topmost, "desktop unpin separates only the front page");
+        Press(hub.AllPins);
+        app.ToggleDesktop();
+        await Task.Delay(330);
+        Press(hub.NotePins[chosenId]);
+        Check(app.Data.Hidden && app.Sheets.Values.All(w => !w.IsVisible) && app.Data.PinExceptions == 1,
+              "pinning from the overview keeps a hidden desktop hidden");
+        Press(hub.NotePins[chosenId]);
+        app.ToggleDesktop();
+        await Task.Delay(330);
+        Check(app.Sheets.Count == 1 && app.Sheets[originGroup].Topmost && app.Sheets[originGroup].IsVisible &&
+              app.Data.Stack(originGroup).Select(n => n.Id).SequenceEqual(baseIds), "restored desktop keeps level and stack");
+        hub.HidePanel();
         app.Archive(revised[1].Id);
         Check(app.Data.Archived.Count() == 1 && app.Data.History.Count() == 1, "archived and completed notes remain distinct");
         app.Commit(b => b.Restore(revised[1].Id, DateTime.Now));
@@ -436,6 +480,9 @@ internal static class WindowsChecks
         app.Tray.Click(false);
         Check(hub.IsVisible && !app.Data.Hidden, "normal tray click opens the list");
         await Snap(hub, "library");
+        Press(hub.NotePins[samples[1].Id]);
+        await Snap(hub, "pins-mixed-en");
+        Press(hub.AllPins);
         hub.Settings();
         var settings = app.Settings;
         Check(!hub.IsVisible && settings.IsVisible, "settings have their own window");

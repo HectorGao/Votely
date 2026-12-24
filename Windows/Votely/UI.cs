@@ -193,7 +193,7 @@ internal static class UI
             "none" => circle + "M8,12 H16",
             "moon" => "M19,17 A9,9 0 0,1 7,4 A9.5,9.5 0 1,0 19,17 Z",
             "edit" => "M4,20 L5,15 L17,3 Q18,2 19,3 L21,5 Q22,6 21,7 L9,19 Z M15,5 L19,9",
-            "pin" => "M8,3 H16 M9,3 L8,12 L5,15 H19 L16,12 L15,3 M12,15 V22",
+            "pin" or "pin.fill" => "M8,3 H16 M9,3 L8,12 L5,15 H19 L16,12 L15,3 Z M12,15 V22",
             "eye" => "M2,12 Q12,-2 22,12 Q12,26 2,12 Z M12,8.5 A3.5,3.5 0 1,1 11.99,8.5",
             "plus" => "M4,12 H20 M12,4 V20",
             "close" => "M5,5 L19,19 M5,19 L19,5",
@@ -219,6 +219,7 @@ internal static class UI
         };
         var canvas = new Canvas { Width = 24, Height = 24 };
         canvas.Children.Add(new Path { Data = Geometry.Parse(path), Stroke = stroke ?? Muted,
+            Fill = name == "pin.fill" ? stroke ?? Muted : null,
             StrokeThickness = name == "grip" || name == "more" ? 3 : 1.9, StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round });
         return new Viewbox { Child = canvas, Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
@@ -226,6 +227,11 @@ internal static class UI
 
     public static Button Icon(string name, string hint, Action action, bool active = false) =>
         Hint(MakeButton(Mark(name, active ? Accent : Muted), hint, action, false, true, true), hint);
+    public static string PinAction(bool on) => on ? T("取消这张便签的置顶", "Unpin this note") : T("单独置顶这一张", "Keep this note on top");
+
+    public static Button PinIcon(bool on, Action action, bool inList = false) =>
+        Icon(on ? "pin.fill" : "pin", PinAction(on), action, on && !inList);
+
     public static Viewbox Symbol(Scale level, double size = 14) =>
         Hint(Mark(new[] { "none", "calendar", "clock", "timer", "due" }[(int)level], Tone(level), size), ScaleText(level));
 

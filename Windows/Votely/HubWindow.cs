@@ -34,6 +34,9 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
     internal Button SaveButton { get; private set; }
     internal MenuItem DeleteItem { get; private set; }
     internal Button UndoButton { get; private set; }
+    internal Button AllPins { get; private set; }
+    internal readonly Dictionary<Guid,Button> NotePins = new();
+    private ScrollViewer listScroll;
     public bool Recording => voice.Busy;
     internal string CaptureStatus => status?.Text;
     private Board Data => session.Data;
@@ -160,6 +163,8 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
         bool closed = history || archived;
         var source = history ? Data.History : archived ? Data.Archived : Data.Active;
         var list = source.ToArray();
+        double offset = animate ? 0 : listScroll?.VerticalOffset ?? 0;
+        AllPins = null;
         var title = (history ? T("已完成","Completed") : archived ? T("已收起","Archived") :
             T("全部便签","All notes")) + "  " + list.Length;
         void Search()
@@ -178,11 +183,16 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
         {
             var hide = Tool(H(Mark("eye", Ink), Gap(1,6), Text(Data.Hidden ? T("显示便签","Show notes") : T("收起便签","Hide notes"),13,Ink,true)),
                 T("按住 Alt 点托盘图标也可切换","Or Alt-click the tray icon"), session.ToggleDesktop);
-            var pin = Tool(H(Mark("pin", Data.OnTop ? Accent : Muted), Gap(1,6), Text(T("全部置顶","Keep on top"),13,Ink,true),
-                Gap(1,7), Text(Data.OnTop ? T("开","On") : T("关","Off"),13,Data.OnTop ? Accent : Muted,true)),
-                T("关闭后保留单独置顶的便签","Individually pinned notes stay on top"), session.ToggleTop);
+            int exceptions = Data.PinExceptions;
+            bool partial = Data.OnTop && exceptions > 0;
+            string state = partial ? $"{list.Length - exceptions}/{list.Length}" : Data.OnTop ? T("开","On") : T("关","Off");
+            AllPins = Tool(H(Mark(Data.OnTop ? "pin.fill" : "pin", Data.OnTop ? Accent : Muted), Gap(1,6),
+                Text(T("全部置顶","Keep on top"),13,Ink,true), Gap(1,7), Text(state,13,Data.OnTop ? Accent : Muted,true)),
+                partial ? T("恢复全部置顶","Pin all notes again") : Data.OnTop ?
+                    T("关闭后保留单独置顶的便签","Individually pinned notes stay on top") : T("全部置顶","Keep all on top"),
+                session.ToggleTop);
             var bar = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
-            bar.Children.Add(hide); bar.Children.Add(pin);
+            bar.Children.Add(hide); bar.Children.Add(AllPins);
             container.Children.Add(Pad(bar,3,2,Surface));
             if (Data.Focus != null) container.Children.Add(Btn(T("退出专注","Exit focus"), () => session.Focus(null), quiet: true));
             if (!string.IsNullOrEmpty(Data.Draft)) container.Children.Add(Btn(T("继续草稿","Continue draft"), () => Compose(), quiet: true));
@@ -198,6 +208,7 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
         void Fill()
         {
             rows.Children.Clear();
+            NotePins.Clear();
             var found = list.Where(n => n.Text.IndexOf(filter.Trim(), StringComparison.CurrentCultureIgnoreCase) >= 0).ToArray();
             if (found.Length == 0)
             {
@@ -231,8 +242,9 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
             container.Children.Add(Pad(Row(Query,null,Mark("search",Muted,14)),9,2,Surface));
         }
         Fill();
-        container.Children.Add(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, MaxHeight = 390 });
+        listScroll = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, MaxHeight = 390 };
+        container.Children.Add(listScroll);
         container.Children.Add(Rule());
         var footer = H();
         if (closed) footer.Children.Add(Btn(T("全部便签","All notes"), () => Open(), quiet: true));
@@ -240,6 +252,7 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
         if (!archived && Data.Archived.Any()) footer.Children.Add(Btn(T("已收起  ","Archived  ") + Data.Archived.Count(), ArchiveList, quiet: true));
         container.Children.Add(Row(footer, closed || Data.Archived.Any() ? null : Text("Ctrl + Alt + N / V", 11.5, Muted)));
         Display(container, animate);
+        if (offset > 0) listScroll.ScrollToVerticalOffset(offset);
     }
 
     private Border ListRow(Note n, bool history)
@@ -274,7 +287,14 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
         var leading = history ? (UIElement)Hint(Pad(Mark(n.Shelved ? "archive" : "check", Tone(Scale.Days)), 7),
                 n.Shelved ? T("右键可复制或恢复","Right-click to copy or restore") : T("右键可复制、恢复或删除","Right-click to copy, restore or delete")) :
             Icon("circle", T("完成这张便签", "Mark this note done"), () => session.Complete(n.Id));
-        var row = Pad(Row(text, action, leading), 2, 4, Brushes.Transparent);
+        UIElement trailing = action;
+        if (!history)
+        {
+            var pin = PinIcon(n.IsOnTop(Data.OnTop), () => session.TogglePin(n.Id), inList: true);
+            NotePins[n.Id] = pin;
+            trailing = H(pin, action);
+        }
+        var row = Pad(Row(text, trailing, leading), 2, 4, Brushes.Transparent);
         row.MinHeight = 50;
         row.MouseEnter += (_, _) => row.Background = Surface;
         row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
@@ -300,6 +320,7 @@ internal sealed class HubWindow : SurfaceWindow, IDisposable
         }
         else
         {
+            Item(PinAction(n.IsOnTop(Data.OnTop)), () => session.TogglePin(n.Id));
             Item(T("设置时间","Set time"), () =>
             {
                 HidePanel();

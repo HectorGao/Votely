@@ -121,8 +121,8 @@ public struct Board: Codable, Equatable, Sendable {
         guard let id = updated.save(first, position: position, now: now, calendar: calendar),
               let index = updated.notes.firstIndex(where: { $0.id == id }) else { return [] }
         let primary = updated.notes[index]
-        let group = primary.isFloating ? UUID() : primary.group ?? UUID()
-        if !primary.isFloating {
+        let group = primary.hasOwnLevel ? UUID() : primary.group ?? UUID()
+        if !primary.hasOwnLevel {
             updated.notes[index].group = group
             updated.notes[index].spreadID = nil
         }
@@ -131,7 +131,7 @@ public struct Board: Codable, Equatable, Sendable {
             let parsed = piece.resolved(calendar: calendar)
             var note = Note(text: parsed.text, original: parsed.text == piece.text ? nil : piece.text,
                             marked: true, schedule: parsed.schedule,
-                            position: primary.isFloating ? position : primary.position, now: now)
+                            position: primary.hasOwnLevel ? position : primary.position, now: now)
             note.group = group
             note.choices = parsed.choices
             note.pendingReason = parsed.caution
@@ -190,6 +190,7 @@ public struct Board: Codable, Equatable, Sendable {
         next.group = current.group
         next.stackOrder = current.stackOrder
         next.isFloating = current.isFloating
+        next.desktopOnly = current.desktopOnly
         notes[index].nextOccurrenceID = next.id
         // Let the next item in a stack come forward after completion.
         let last = notes.lastIndex { $0.groupKey == current.groupKey } ?? index
@@ -240,7 +241,7 @@ public struct Board: Codable, Equatable, Sendable {
                let date = old.archivedAt, notes[successor].text == old.text,
                notes[successor].schedule == old.schedule.nextCycle(after: date, calendar: calendar),
                notes[successor].group == old.group, notes[successor].position == old.position,
-               notes[successor].isFloating == old.isFloating,
+               notes[successor].isFloating == old.isFloating, notes[successor].desktopOnly == old.desktopOnly,
                notes[successor].isMarked == old.isMarked, drafts[link.uuidString] == nil {
                 notes.remove(at: successor)
             } else { ordinary = true }
@@ -298,11 +299,15 @@ public struct Board: Codable, Equatable, Sendable {
         }
     }
 
-    public mutating func toggleFloat(_ id: UUID, separatePosition: CGPoint) {
+    /// Each stack is one window. Lift only the page that needs its own
+    /// level, keeping its old group and reading slot for the return trip.
+    public mutating func toggleFloat(_ id: UUID, separatePosition: CGPoint, allPinned: Bool = false) {
         guard let i = notes.firstIndex(where: { $0.id == id && $0.active }) else { return }
         let separate = members(of: notes[i]).count > 1
-        notes[i].isFloating.toggle()
-        if notes[i].isFloating {
+        let pin = !notes[i].isOnTop(allPinned: allPinned)
+        notes[i].isFloating = pin && !allPinned
+        notes[i].desktopOnly = allPinned && !pin ? true : nil
+        if notes[i].hasOwnLevel {
             if notes[i].spreadID != nil {
                 notes[i].spreadID = nil
                 notes[i].stackOrder = nil
@@ -311,7 +316,15 @@ public struct Board: Codable, Equatable, Sendable {
         } else {
             followGroup(at: i)
         }
-        reveal(id)
+    }
+
+    public var pinExceptions: Int { notes.count { $0.active && $0.desktopOnly == true } }
+
+    public mutating func clearPinExceptions() {
+        for i in notes.indices where notes[i].desktopOnly == true {
+            notes[i].desktopOnly = nil
+            followGroup(at: i)
+        }
     }
 
     private mutating func followGroup(at index: Int) {
@@ -321,10 +334,10 @@ public struct Board: Codable, Equatable, Sendable {
         }
     }
 
-    /// Merge two desktop stacks. Floating cards stay independent until unpinned.
+    /// Merge two desktop stacks. Cards with their own window level stay independent.
     public mutating func join(_ source: UUID, onto destination: UUID) {
         guard let from = note(source), let to = note(destination),
-              from.active, to.active, !from.isFloating, !to.isFloating,
+              from.active, to.active, !from.hasOwnLevel, !to.hasOwnLevel,
               from.groupKey != to.groupKey else { return }
         let group = to.group ?? UUID()
         // A sheet lands on top of the destination. Unrelated menu slots and
@@ -347,10 +360,10 @@ public struct Board: Codable, Equatable, Sendable {
     /// Validate the whole pickup first. A stale or re-pinned target should
     /// never cause a partial drop.
     public mutating func collect(_ source: UUID, targets: [UUID], at point: CGPoint) {
-        guard !targets.isEmpty, let first = note(source), !first.isFloating, first.active else { return }
+        guard !targets.isEmpty, let first = note(source), !first.hasOwnLevel, first.active else { return }
         var groups = Set([first.groupKey])
         for id in targets {
-            guard let item = note(id), item.active, !item.isFloating,
+            guard let item = note(id), item.active, !item.hasOwnLevel,
                   groups.insert(item.groupKey).inserted else { return }
         }
         for id in targets { join(source, onto: id) }
@@ -360,7 +373,7 @@ public struct Board: Codable, Equatable, Sendable {
     /// Array slots retain the front sheet and current reading order. Keep
     /// stackOrder separately so a turn before shaking doesn't renumber pages.
     public mutating func spread(_ id: UUID, positions: [CGPoint]) {
-        guard let front = note(id), front.active, !front.isFloating, let group = front.group else { return }
+        guard let front = note(id), front.active, !front.hasOwnLevel, let group = front.group else { return }
         let slots = notes.indices.filter { notes[$0].active && notes[$0].groupKey == group }
         guard slots.count > 1, slots.count == positions.count, notes[slots[0]].id == id else { return }
         if slots.contains(where: { notes[$0].stackOrder == nil }) { numberStack(group) }
@@ -373,14 +386,14 @@ public struct Board: Codable, Equatable, Sendable {
 
     public func looseSheets(for id: UUID) -> [Note] {
         guard let item = note(id), item.active, let key = item.spreadID else { return [] }
-        return active.filter { $0.spreadID == key && $0.group == nil && !$0.isFloating }
+        return active.filter { $0.spreadID == key && $0.group == nil && !$0.hasOwnLevel }
     }
 
     public mutating func gather(_ id: UUID) {
         let loose = looseSheets(for: id)
         guard loose.count > 1, let anchor = loose.first(where: { $0.id == id }),
               let former = anchor.spreadID else { return }
-        let group = active.contains { $0.group == former && !$0.isFloating } ? UUID() : former
+        let group = active.contains { $0.group == former && !$0.hasOwnLevel } ? UUID() : former
         let ids = Set(loose.map(\.id))
         for i in notes.indices where ids.contains(notes[i].id) {
             notes[i].group = group

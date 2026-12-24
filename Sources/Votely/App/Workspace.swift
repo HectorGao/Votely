@@ -29,12 +29,25 @@ final class Workspace {
     private(set) var inlineEditor: Editor?
     @ObservationIgnored private var beforeInline: Draft?
     private(set) var desktopHidden: Bool
+    private var pinByDefault: Bool
     var alwaysOnTop: Bool {
-        didSet {
-            if !testing { UserDefaults.standard.set(alwaysOnTop, forKey: "alwaysOnTop") }
+        get { pinByDefault }
+        set {
+            var next = board
+            next.clearPinExceptions()
+            guard next == board || commit(next) else { return }
+            pinByDefault = newValue
+            if !testing { UserDefaults.standard.set(newValue, forKey: "alwaysOnTop") }
             windows?.updateLevels()
         }
     }
+    var hasPinExceptions: Bool { alwaysOnTop && board.pinExceptions > 0 }
+    func toggleAllPins() {
+        // With an incomplete selection, the first click restores all pages.
+        alwaysOnTop = hasPinExceptions || !alwaysOnTop
+    }
+    func isOnTop(_ item: Note) -> Bool { item.isOnTop(allPinned: alwaysOnTop) }
+
     var reminderCards: Bool {
         didSet {
             if !testing { UserDefaults.standard.set(reminderCards, forKey: "reminderCards") }
@@ -91,12 +104,13 @@ final class Workspace {
         AppLanguage.shared.select(testing ? .chinese : selection)
         paperSize = PaperSizing(defaults: testing ? nil : prefs)
         desktopHidden = !testing && prefs.bool(forKey: "desktopHidden")
-        alwaysOnTop = testing || (prefs.object(forKey: "alwaysOnTop") as? Bool ?? true)
+        pinByDefault = testing || (prefs.object(forKey: "alwaysOnTop") as? Bool ?? true)
         reminderCards = testing || (prefs.object(forKey: "reminderCards") as? Bool ?? true)
         if testing { systemNotificationStatus = "测试环境 · 不发送系统通知" }
         appearance = testing ? "light" : UserDefaults.standard.string(forKey: "appearance") ?? "system"
         do {
             board = try file.read()
+            if !pinByDefault { board.clearPinExceptions() }
             board.localizeExamples(Board.examples.map { L($0) })
         }
         catch {
@@ -613,8 +627,8 @@ final class Workspace {
 
     func toggleFloat(_ id: UUID) {
         var next = board
-        next.toggleFloat(id, separatePosition: windows?.freePoint() ?? .zero)
-        _ = commit(next)
+        next.toggleFloat(id, separatePosition: windows?.freePoint() ?? .zero, allPinned: alwaysOnTop)
+        if next != board && commit(next) { windows?.updateLevels() }
     }
 
     func cycle(_ id: UUID, direction: StackDirection = .next) {
@@ -656,7 +670,7 @@ final class Workspace {
     @discardableResult
     func spread(_ id: UUID) -> Bool {
         guard focusID == nil, !desktopHidden, finishInline(), let windows,
-              let note = board.note(id), !note.isFloating else { return false }
+              let note = board.note(id), !note.hasOwnLevel else { return false }
         let pages = board.members(of: note)
         guard pages.count > 1, pages.first?.id == id else { return false }
         var next = board

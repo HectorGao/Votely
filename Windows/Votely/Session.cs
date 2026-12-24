@@ -137,7 +137,44 @@ internal sealed class Session : IDisposable
         try { Commit(b => b.Hidden = !b.Hidden); }
         finally { animateVisibility = false; }
     }
-    public void ToggleTop() => Commit(b => b.OnTop = !b.OnTop);
+    public void ToggleTop() => SetAllPinned(!Data.OnTop || Data.PinExceptions > 0);
+    public void SetAllPinned(bool value)
+    {
+        if (Sheets.Values.Any(s => s.Editing && !s.PersistDraft())) return;
+        Commit(b => b.SetAllPinned(value));
+    }
+
+    public void TogglePin(Guid id)
+    {
+        var note = Data.Find(id);
+        if (note?.Active != true) return;
+        if (Sheets.TryGetValue(note.Group, out var sheet) && sheet.Editing && !sheet.PersistDraft()) return;
+        Commit(b =>
+        {
+            b.TogglePin(id);
+            var page = b.Find(id);
+            if (!page.HasOwnLevel || page.Group == note.Group) return;
+            // A newly unpinned page must not disappear under its topmost siblings.
+            var work = SystemParameters.WorkArea;
+            double w = 344 * b.Zoom + 24, h = 232 * b.Zoom + 24;
+            var occupied = b.Active.Where(n => n.Id != id).GroupBy(n => n.Group).Select(g =>
+                Sheets.TryGetValue(g.Key, out var window) && window.IsVisible
+                    ? new Rect(window.Left, window.Top, window.ActualWidth, window.ActualHeight)
+                    : new Rect(g.First().X, g.First().Y, w, h)).ToArray();
+            double Overlap(Rect candidate) => occupied.Sum(other =>
+            {
+                var overlap = Rect.Intersect(candidate, other);
+                return overlap.IsEmpty ? 0 : overlap.Width * overlap.Height;
+            });
+            var choices = new[] { new Point(note.X - w, note.Y), new Point(note.X + w, note.Y),
+                new Point(note.X, note.Y + h), new Point(note.X, note.Y - h), work.TopLeft,
+                new Point(work.Right - w, work.Top), new Point(work.Left, work.Bottom - h),
+                new Point(work.Right - w, work.Bottom - h) };
+            var best = choices.Select(p => new Rect(Math.Max(work.Left, Math.Min(p.X,work.Right - w)),
+                Math.Max(work.Top,Math.Min(p.Y,work.Bottom - h)), w, h)).OrderBy(Overlap).First();
+            page.X = best.Left; page.Y = best.Top;
+        });
+    }
     public void Focus(Guid? id) => Commit(b => { b.Focus = id; b.Hidden = false; });
     public void Reveal(Guid id)
     {
@@ -179,7 +216,7 @@ internal sealed class Session : IDisposable
                 continue;
             }
             if (focused) stack = stack.Where(n => n.Id == Data.Focus).ToArray();
-            sheet.Topmost = Data.OnTop || stack[0].Pinned;
+            sheet.Topmost = stack[0].IsOnTop(Data.OnTop);
             sheet.Render(stack);
             sheet.ScalePaper(Data.Zoom);
             sheet.Place(stack[0].X, stack[0].Y);

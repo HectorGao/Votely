@@ -217,6 +217,20 @@ private struct Library: View {
     }
 }
 
+struct NotePin: View {
+    let workspace: Workspace
+    let item: Note
+    var inList = false
+    var body: some View {
+        let pinned = workspace.isOnTop(item)
+        Tool(symbol: pinned ? "pin.fill" : "pin", title: pinned ? L("取消单张置顶") : L("单独置顶这一张"),
+             selected: pinned && !inList, urgent: pinned && !inList) {
+            workspace.toggleFloat(item.id)
+        }
+        .accessibilityValue(pinned ? L("已置顶") : L("仅在桌面"))
+    }
+}
+
 private struct LibraryRow: View {
     let workspace: Workspace
     let item: Note
@@ -243,7 +257,6 @@ private struct LibraryRow: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .strikethrough(item.isCompleted && !expanded, color: Ink.muted.opacity(0.65))
                             .foregroundStyle(item.isCompleted && !expanded ? Ink.muted : Ink.text)
-                        if !archive && item.isFloating { Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Ink.muted) }
                         if workspace.board.drafts[item.id.uuidString] != nil {
                             Text(L("草稿")).foregroundStyle(Ink.muted).font(.system(size: 11))
                         }
@@ -261,7 +274,10 @@ private struct LibraryRow: View {
             if archive {
                 Button(L("恢复")) { workspace.restore(item.id) }.buttonStyle(KeyStyle(compact: true))
             } else {
-                Tool(symbol: "pencil", title: L("编辑便签")) { workspace.compose(item.id) }
+                HStack(spacing: 2) {
+                    NotePin(workspace: workspace, item: item, inList: true)
+                    Tool(symbol: "pencil", title: L("编辑便签")) { workspace.compose(item.id) }
+                }
             }
         }
         .padding(.horizontal, 7)
@@ -282,6 +298,9 @@ private struct LibraryRow: View {
                 }
             }
             if !archive {
+                Button(workspace.isOnTop(item) ? L("取消单张置顶") : L("单独置顶这一张")) {
+                    workspace.toggleFloat(item.id)
+                }
                 Button(workspace.focusID == item.id ? L("退出专注") : L("只看这一张")) {
                     workspace.setFocus(workspace.focusID == item.id ? nil : item.id)
                     workspace.hide()
@@ -304,15 +323,20 @@ private struct DesktopControls: View {
             }
             .hoverHelp(L("按住 ⌥ 点菜单栏图标也可切换，不会停止提醒"))
             Divider().frame(height: 15)
-            Button { workspace.alwaysOnTop.toggle() } label: {
+            let exceptions = workspace.board.pinExceptions
+            let count = workspace.board.active.count
+            let partial = workspace.alwaysOnTop && exceptions > 0
+            Button { workspace.toggleAllPins() } label: {
                 HStack(spacing: 6) {
                     Image(systemName: workspace.alwaysOnTop ? "pin.fill" : "pin")
                         .foregroundStyle(workspace.alwaysOnTop ? Ink.orange : Ink.muted)
                     Text(L("全部置顶"))
-                    Text(workspace.alwaysOnTop ? L("开") : L("关")).font(.system(size: 11, weight: .semibold))
+                    Text(partial ? "\(count - exceptions)/\(count)" : (workspace.alwaysOnTop ? L("开") : L("关")))
+                        .font(.system(size: 11, weight: .semibold)).monospacedDigit()
                         .foregroundStyle(workspace.alwaysOnTop ? Ink.orange : Ink.muted)
                 }.frame(maxWidth: .infinity)
-            }.hoverHelp(workspace.alwaysOnTop ? L("关闭全部置顶，保留单张图钉") : L("把桌面便签置于其他窗口上方"))
+            }.hoverHelp(partial ? L("恢复全部置顶") :
+                (workspace.alwaysOnTop ? L("关闭全部置顶，保留单张图钉") : L("把桌面便签置于其他窗口上方")))
             Divider().frame(height: 15)
             Tool(symbol: "gearshape", title: L("设置  ⌘,")) { workspace.windows?.showSettings() }
                 .padding(.horizontal, 6)
